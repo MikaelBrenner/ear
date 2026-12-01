@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-01T15:26:22-03:00",
+  "updatedAt": "2026-12-01T17:43:01-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W3",
+  "nextWaveId": "W4",
   "waves": [
     {
       "id": "W0",
@@ -189,7 +189,9 @@
     {
       "id": "W3",
       "name": "Platform Layer: Hotkeys, Non-Activating HUD, Context & Auto-Paste",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-01T17:43:01-03:00",
+      "commit": "67a427b0218dd6467ae77c42bb4964404e15f895",
       "dependsOn": ["W2"],
       "planFile": "tracker/waves/wave-03.md",
       "goal": "Implement Windows and macOS native integrations: hybrid PTT/Toggle/Cancel global hotkeys, non-focus-stealing HUD overlay, active app + selected text reader, clipboard-preserving auto-paste, and macOS permissions checker.",
@@ -205,7 +207,7 @@
           "id": "W3-T1",
           "title": "Implement hybrid global hotkey engine (Win32 WH_KEYBOARD_LL + macOS CGEventTap)",
           "layer": "platform",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Tap (< holdThresholdMs) toggles recording; hold (>= holdThresholdMs) triggers Push-to-Talk release stop",
             "Supports Cancel (Esc), Cycle Mode, and Paste Last hotkeys without swallowing unrelated keystrokes",
@@ -216,7 +218,7 @@
           "id": "W3-T2",
           "title": "Implement non-focus-stealing HUD controller (WS_EX_NOACTIVATE + tauri-nspanel) and HUD React view",
           "layer": "platform",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Showing or interacting with HUD never steals focus from target application",
             "HUD displays live waveform, Mini/Full toggle, active Mode badge, cancel confirmation (>5s), and remembers per-monitor position"
@@ -226,7 +228,7 @@
           "id": "W3-T3",
           "title": "Implement ContextReader (Active App + Selected Text via UIA/AX + safe fallback)",
           "layer": "platform",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Detects foreground app name, process/bundle ID, and window title on Windows and macOS",
             "Captures highlighted text within <=120ms timeout without clobbering user clipboard"
@@ -236,7 +238,7 @@
           "id": "W3-T4",
           "title": "Implement clipboard-preserving PasteService and macOS PermissionChecker",
           "layer": "platform",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Snapshots clipboard -> writes output -> sends Ctrl+V / Cmd+V -> restores original clipboard after configurable delay",
             "macOS permission status & System Settings deep-link helper works cleanly"
