@@ -39,6 +39,13 @@ pub enum SoundCuePack {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum SoundCue {
+    Start,
+    Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum SttProviderKind {
     LocalWhisper,
     LocalParakeet,
@@ -381,4 +388,19 @@ pub struct AudioLevelEvent {
     pub rms: f32,
     pub peak: f32,
     pub bars: Vec<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceInfo {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceChangedEvent {
+    pub active_device: String,
+    pub available_devices: Vec<AudioDeviceInfo>,
 }

@@ -12,6 +12,11 @@ pub mod stt;
 
 use std::{path::Path, sync::Arc};
 
+use audio::{
+    AudioCaptureEngine, CpalAudioEngine, NullAudioEventSink, RodioCuePlayer, SharedAudioEventSink,
+    SoundCuePlayer,
+};
+use commands::audio::TauriAudioEventSink;
 use error::EarResult;
 use pipeline::PipelineOrchestrator;
 use platform::{KeyringSecretStore, SecretStore};
@@ -35,21 +40,32 @@ pub struct AppState {
     pub history: Arc<dyn HistoryStore>,
     pub config: Arc<dyn ConfigStore>,
     pub secrets: Arc<dyn SecretStore>,
+    pub audio: Arc<dyn AudioCaptureEngine>,
+    pub sound_cues: Arc<dyn SoundCuePlayer>,
 }
 
 impl AppState {
     pub fn new(data_dir: impl AsRef<Path>) -> EarResult<Self> {
+        Self::new_with_audio_events(data_dir, Arc::new(NullAudioEventSink))
+    }
+
+    fn new_with_audio_events(
+        data_dir: impl AsRef<Path>,
+        audio_events: SharedAudioEventSink,
+    ) -> EarResult<Self> {
         let data_dir = data_dir.as_ref();
         Ok(Self {
             pipeline: Arc::new(RwLock::new(PipelineOrchestrator::new())),
             history: Arc::new(SqliteHistoryStore::open(data_dir.join("history.sqlite"))?),
             config: Arc::new(JsonConfigStore::new(data_dir.to_path_buf())?),
             secrets: Arc::new(KeyringSecretStore::new()),
+            audio: Arc::new(CpalAudioEngine::new(audio_events)),
+            sound_cues: Arc::new(RodioCuePlayer::new()),
         })
     }
 
-    fn initialize() -> EarResult<Self> {
-        Self::new(storage::default_data_dir()?)
+    fn initialize(audio_events: SharedAudioEventSink) -> EarResult<Self> {
+        Self::new_with_audio_events(storage::default_data_dir()?, audio_events)
     }
 }
 
@@ -87,12 +103,18 @@ pub fn run() {
         )
         .try_init();
 
-    let app_state = AppState::initialize()
-        .unwrap_or_else(|error| panic!("failed to initialize Ear storage: {error}"));
-
     tauri::Builder::default()
-        .manage(app_state)
         .setup(|app| {
+            let audio_events = Arc::new(TauriAudioEventSink::new(app.handle().clone()));
+            let app_state = AppState::initialize(audio_events)?;
+            let selected_mic_id = app_state.config.load_settings()?.selected_mic_id;
+            // Keep an in-memory pre-roll armed for fast recording starts. Failure
+            // (for example, no attached mic) must not prevent the shell opening.
+            if let Err(error) = app_state.audio.arm(selected_mic_id.as_deref()) {
+                tracing::warn!(%error, "microphone pre-roll is not armed");
+            }
+            app.manage(app_state);
+
             let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Ear", true, None::<&str>)?;
             let toggle_hud_item = MenuItem::with_id(
                 app,
@@ -164,6 +186,8 @@ pub fn run() {
             commands::health_check,
             commands::get_pipeline_state,
             commands::toggle_hud_preview,
+            commands::audio::list_audio_devices,
+            commands::audio::test_sound_cue,
             commands::storage::get_settings,
             commands::storage::update_settings,
             commands::storage::list_modes,

@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppSettings,
+  AudioDeviceChangedEvent,
+  AudioDeviceInfo,
   AudioLevelEvent,
   HealthCheckResponse,
   Mode,
@@ -9,6 +11,8 @@ import type {
   PipelineStateEvent,
   ProviderConfig,
   ReplacementRule,
+  SoundCue,
+  SoundCuePack,
   VocabularyEntry,
 } from "@/types/ipc";
 
@@ -280,6 +284,33 @@ export async function saveReplacements(rules: ReplacementRule[]): Promise<void> 
   mockStorage.replacements = copy(rules);
 }
 
+export async function listAudioDevices(): Promise<AudioDeviceInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<AudioDeviceInfo[]>("list_audio_devices");
+  }
+  return [
+    {
+      id: "browser-default-microphone",
+      name: "Browser Mock Microphone",
+      isDefault: true,
+    },
+  ];
+}
+
+export async function testSoundCue(
+  pack: SoundCuePack,
+  cue: SoundCue,
+  volume: number,
+): Promise<void> {
+  if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
+    throw new Error("Sound cue volume must be a finite value between 0 and 1");
+  }
+  if (isTauriRuntime()) {
+    return invoke<void>("test_sound_cue", { pack, cue, volume });
+  }
+  // Browser mocks validate and accept the request without opening audio hardware.
+}
+
 export async function loadStorageSnapshot() {
   const [settings, modes, providers, vocabulary, replacements] = await Promise.all([
     getSettings(),
@@ -307,4 +338,15 @@ export async function listenAudioLevel(
     return () => {};
   }
   return listen<AudioLevelEvent>("ear://audio-level", (e) => handler(e.payload));
+}
+
+export async function listenAudioDeviceChanged(
+  handler: (event: AudioDeviceChangedEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<AudioDeviceChangedEvent>("ear://audio-device-changed", (e) =>
+    handler(e.payload),
+  );
 }

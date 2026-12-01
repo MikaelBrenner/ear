@@ -12,10 +12,14 @@ import {
 import {
   getPipelineState,
   healthCheck,
+  listenAudioDeviceChanged,
   listenPipelineState,
+  listAudioDevices,
+  testSoundCue,
   toggleHudPreview,
 } from "@/lib/tauri";
 import { useAppStore, type NavSection } from "@/stores/appStore";
+import type { AudioDeviceInfo, SoundCue } from "@/types/ipc";
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; wave: string }[] = [
   { id: "home", label: "Home", icon: Home, wave: "W0 / W8" },
@@ -46,6 +50,10 @@ export function MainApp() {
   } = useAppStore();
   const [hudPreviewVisible, setHudPreviewVisible] = useState(false);
   const [hudPreviewError, setHudPreviewError] = useState<string | null>(null);
+  const [audioDevices, setAudioDevices] = useState<AudioDeviceInfo[]>([]);
+  const [activeAudioDevice, setActiveAudioDevice] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [cueStatus, setCueStatus] = useState<string | null>(null);
 
   async function handleToggleHudPreview() {
     try {
@@ -53,6 +61,23 @@ export function MainApp() {
       setHudPreviewError(null);
     } catch (error) {
       setHudPreviewError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function handleTestSoundCue(cue: SoundCue) {
+    const pack = settings?.soundCuePack ?? "soft";
+    const volume = settings?.soundCueVolume ?? 0.7;
+    try {
+      await testSoundCue(pack, cue, volume);
+      setAudioError(null);
+      setCueStatus(
+        pack === "off"
+          ? "Off pack selected; no cue played."
+          : `${cue === "start" ? "Start" : "Stop"} cue queued at ${Math.round(volume * 100)}% volume.`,
+      );
+    } catch (error) {
+      setCueStatus(null);
+      setAudioError(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -72,6 +97,32 @@ export function MainApp() {
       unlisten?.();
     };
   }, [setHealth, setPipeline, loadStorage]);
+
+  useEffect(() => {
+    let mounted = true;
+    let unlisten: (() => void) | undefined;
+    void listAudioDevices()
+      .then((devices) => {
+        if (!mounted) return;
+        setAudioDevices(devices);
+        setActiveAudioDevice(devices.find((device) => device.isDefault)?.id ?? null);
+        setAudioError(null);
+      })
+      .catch((error) => {
+        if (mounted) setAudioError(error instanceof Error ? error.message : String(error));
+      });
+    void listenAudioDeviceChanged((event) => {
+      setAudioDevices(event.availableDevices);
+      setActiveAudioDevice(event.activeDevice || null);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      mounted = false;
+      unlisten?.();
+    };
+  }, []);
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
 
@@ -222,6 +273,70 @@ export function MainApp() {
               </div>
             )}
             {storageError && <p className="mt-3 text-xs text-rose-400">{storageError}</p>}
+          </div>
+          <div
+            className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5 sm:col-span-2"
+            data-testid="audio-engine"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-medium text-zinc-200">Audio Engine &amp; Sound Cues</h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  16kHz mono · 250ms pre-roll · 30Hz lock-free levels · hot-plug recovery
+                </p>
+              </div>
+              <span className="rounded-full bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-300">
+                {audioDevices.length} {audioDevices.length === 1 ? "input" : "inputs"}
+              </span>
+            </div>
+            <div className="mt-4 space-y-2 text-xs">
+              <p className="text-zinc-500">
+                Selection: {settings?.selectedMicId ?? "Follow System Default"} · Active:{" "}
+                {activeAudioDevice ?? "Not armed"}
+              </p>
+              {audioDevices.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {audioDevices.map((device) => (
+                    <span
+                      key={device.id}
+                      className="rounded-md bg-zinc-800/80 px-2 py-1 text-zinc-300"
+                    >
+                      {device.name}
+                      {device.isDefault ? " · Default" : ""}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-amber-400">No microphone detected. Connect one to arm capture.</p>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleTestSoundCue("start")}
+                  className="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700"
+                >
+                  Preview Start Cue
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleTestSoundCue("stop")}
+                  className="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700"
+                >
+                  Preview Stop Cue
+                </button>
+                <span className="text-[11px] text-zinc-500">
+                  {settings?.soundCuePack ?? "soft"} ·{" "}
+                  {Math.round((settings?.soundCueVolume ?? 0.7) * 100)}%
+                </span>
+              </div>
+              {cueStatus && <p className="text-emerald-400">{cueStatus}</p>}
+              {health?.runtime === "browser-mock" && (
+                <p className="text-[11px] text-zinc-500">
+                  Browser mock validates cue requests without opening audio hardware.
+                </p>
+              )}
+            </div>
+            {audioError && <p className="mt-3 text-xs text-rose-400">{audioError}</p>}
           </div>
           <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5 sm:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-3">

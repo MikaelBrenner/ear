@@ -17,6 +17,8 @@ export type HotkeyTriggerMode = "hybrid" | "pushToTalk" | "toggle";
 
 export type SoundCuePack = "soft" | "crisp" | "mechanical" | "off";
 
+export type SoundCue = "start" | "stop";
+
 export type SttProviderKind =
   | "localWhisper"
   | "localParakeet"
@@ -216,6 +218,17 @@ export interface AudioLevelEvent {
   rms: number;
   peak: number;
   bars: number[];
+}
+
+export interface AudioDeviceInfo {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface AudioDeviceChangedEvent {
+  activeDevice: string;
+  availableDevices: AudioDeviceInfo[];
 }
 
 export interface LocalModelInfo {
