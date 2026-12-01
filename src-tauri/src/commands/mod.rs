@@ -1,3 +1,5 @@
+pub mod storage;
+
 use tauri::{AppHandle, State};
 
 use crate::domain::{HealthCheckResponse, PipelineStateEvent};

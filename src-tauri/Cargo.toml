@@ -15,17 +15,28 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+directories = "6"
+keyring = "3"
+# The bundled SQLite build includes FTS5; rusqlite has no separate `fts5` feature.
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
 # Dependencies added incrementally per wave (see tracker/ROADMAP.json):
-# Wave 1: chrono (serde), rusqlite (bundled + fts5), keyring, directories
 # Wave 2: cpal, rubato, hound, rodio
 # Wave 3: arboard, crossbeam-channel, [windows] windows, [macos] tauri-nspanel, core-graphics, core-foundation
 # Wave 4: reqwest (rustls-tls, json, multipart), regex, base64

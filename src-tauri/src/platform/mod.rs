@@ -1,5 +1,8 @@
+mod secrets;
+
 use serde::{Deserialize, Serialize};
 
+pub use self::secrets::KeyringSecretStore;
 use crate::error::EarResult;
 
 /// Foreground application context captured at recording start (Wave 3).

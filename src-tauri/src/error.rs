@@ -45,3 +45,15 @@ impl Serialize for EarError {
 }
 
 pub type EarResult<T> = Result<T, EarError>;
+
+impl From<rusqlite::Error> for EarError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for EarError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Config(error.to_string())
+    }
+}

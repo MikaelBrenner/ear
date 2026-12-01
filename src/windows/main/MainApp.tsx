@@ -28,8 +28,22 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; wave: strin
 ];
 
 export function MainApp() {
-  const { activeSection, setActiveSection, health, setHealth, pipeline, setPipeline } =
-    useAppStore();
+  const {
+    activeSection,
+    setActiveSection,
+    health,
+    setHealth,
+    pipeline,
+    setPipeline,
+    settings,
+    modes,
+    providers,
+    vocabulary,
+    replacements,
+    storageStatus,
+    storageError,
+    loadStorage,
+  } = useAppStore();
   const [hudPreviewVisible, setHudPreviewVisible] = useState(false);
   const [hudPreviewError, setHudPreviewError] = useState<string | null>(null);
 
@@ -48,6 +62,7 @@ export function MainApp() {
 
     void healthCheck().then(setHealth).catch(console.error);
     void getPipelineState().then(setPipeline).catch(console.error);
+    void loadStorage();
     void listenPipelineState(setPipeline).then((fn) => {
       unlisten = fn;
     });
@@ -56,7 +71,7 @@ export function MainApp() {
       document.body.classList.remove("main-body");
       unlisten?.();
     };
-  }, [setHealth, setPipeline]);
+  }, [setHealth, setPipeline, loadStorage]);
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
 
@@ -161,6 +176,52 @@ export function MainApp() {
               BYOK OpenAI, Anthropic Claude, Google Gemini, OpenAI-compatible gateways, and local
               Ollama / LM Studio servers with Modes &amp; App Auto-Activation.
             </p>
+          </div>
+          <div
+            className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5 sm:col-span-2"
+            data-testid="storage-status"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-medium text-zinc-200">Local Data &amp; Secret Vault</h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  {storageStatus === "ready"
+                    ? health?.runtime === "tauri"
+                      ? "SQLite FTS5 and portable JSON initialized. API keys are write-only to the OS keyring."
+                      : "Browser mock storage initialized with the same typed IPC contracts."
+                    : storageStatus === "error"
+                      ? "Storage initialization failed."
+                      : "Initializing local storage…"}
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                  storageStatus === "ready"
+                    ? "bg-emerald-500/10 text-emerald-400"
+                    : storageStatus === "error"
+                      ? "bg-rose-500/10 text-rose-400"
+                      : "bg-zinc-800 text-zinc-400"
+                }`}
+              >
+                {storageStatus}
+              </span>
+            </div>
+            {storageStatus === "ready" && (
+              <div className="mt-4 space-y-3 text-xs">
+                <div className="flex flex-wrap gap-2">
+                  {modes.map((mode) => (
+                    <span key={mode.id} className="rounded-md bg-zinc-800/80 px-2 py-1 text-zinc-300">
+                      {mode.name}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-zinc-500">
+                  Active Mode: {settings?.activeModeId ?? "—"} · Providers: {providers.length} ·
+                  Vocabulary: {vocabulary.length} · Replacements: {replacements.length}
+                </p>
+              </div>
+            )}
+            {storageError && <p className="mt-3 text-xs text-rose-400">{storageError}</p>}
           </div>
           <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5 sm:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-3">

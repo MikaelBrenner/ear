@@ -1,9 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AppSettings,
   AudioLevelEvent,
   HealthCheckResponse,
+  Mode,
+  ModeContextSettings,
   PipelineStateEvent,
+  ProviderConfig,
+  ReplacementRule,
+  VocabularyEntry,
 } from "@/types/ipc";
 
 declare global {
@@ -15,6 +21,111 @@ declare global {
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 }
+
+function copy<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function mockMode(
+  id: string,
+  name: string,
+  icon: string,
+  systemPrompt: string,
+  context: ModeContextSettings,
+  withLlm = false,
+): Mode {
+  return {
+    id,
+    name,
+    builtIn: true,
+    icon,
+    voiceModel: {
+      providerId: "local-whisper",
+      providerKind: "localWhisper",
+      modelId: "whisper-large-v3-turbo-q5",
+      language: "auto",
+      translateToEnglish: false,
+    },
+    llmModel: withLlm
+      ? { providerId: "openai", providerKind: "openai", modelId: "gpt-4.1-mini" }
+      : null,
+    systemPrompt,
+    ...(id === "email" ? { tone: "neutral" as const } : {}),
+    context,
+    activationRules: [],
+  };
+}
+
+const mockStorage: {
+  settings: AppSettings;
+  modes: Mode[];
+  providers: ProviderConfig[];
+  vocabulary: VocabularyEntry[];
+  replacements: ReplacementRule[];
+  providerKeys: Set<string>;
+} = {
+  settings: {
+    activeModeId: "message",
+    selectedMicId: null,
+    soundCuePack: "soft",
+    soundCueVolume: 0.7,
+    clipboardRestoreDelayMs: 150,
+    modelIdleUnloadMinutes: 10,
+    launchAtLogin: false,
+    dataDir: null,
+    hotkeys: {
+      recordKey: "Alt+Space",
+      cancelKey: "Escape",
+      cycleModeKey: "Alt+M",
+      pasteLastKey: "Alt+Shift+V",
+      triggerMode: "hybrid",
+      holdThresholdMs: 300,
+    },
+    hud: { miniMode: false, autoCloseAfterPaste: true },
+    retention: { saveAudioFiles: true, retentionDays: 30, maxEntries: null },
+  },
+  modes: [
+    mockMode("raw-voice", "Raw Voice", "mic", "", {
+      useActiveApp: false,
+      useSelectedText: false,
+    }),
+    mockMode(
+      "message",
+      "Message",
+      "message-circle",
+      "Clean casual spoken dictation while preserving meaning.",
+      { useActiveApp: true, useSelectedText: false },
+    ),
+    mockMode(
+      "email",
+      "Email",
+      "mail",
+      "Format polished email with greeting, paragraphs, and sign-off.",
+      { useActiveApp: true, useSelectedText: false },
+      true,
+    ),
+    mockMode(
+      "note",
+      "Note",
+      "notebook-pen",
+      "Organize spoken thoughts into concise Markdown notes.",
+      { useActiveApp: false, useSelectedText: false },
+      true,
+    ),
+    mockMode(
+      "super",
+      "Super",
+      "sparkles",
+      "Adapt to the active app and transform selected text when instructed.",
+      { useActiveApp: true, useSelectedText: true },
+      true,
+    ),
+  ],
+  providers: [],
+  vocabulary: [],
+  replacements: [],
+  providerKeys: new Set<string>(),
+};
 
 export async function healthCheck(): Promise<HealthCheckResponse> {
   if (!isTauriRuntime()) {
@@ -48,6 +159,136 @@ export async function getPipelineState(): Promise<PipelineStateEvent> {
     };
   }
   return invoke<PipelineStateEvent>("get_pipeline_state");
+}
+
+export async function getSettings(): Promise<AppSettings> {
+  return isTauriRuntime()
+    ? invoke<AppSettings>("get_settings")
+    : copy(mockStorage.settings);
+}
+
+export async function updateSettings(settings: AppSettings): Promise<AppSettings> {
+  if (isTauriRuntime()) {
+    return invoke<AppSettings>("update_settings", { settings });
+  }
+  mockStorage.settings = copy(settings);
+  return copy(mockStorage.settings);
+}
+
+export async function listModes(): Promise<Mode[]> {
+  return isTauriRuntime() ? invoke<Mode[]>("list_modes") : copy(mockStorage.modes);
+}
+
+export async function saveMode(mode: Mode): Promise<Mode> {
+  if (isTauriRuntime()) {
+    return invoke<Mode>("save_mode", { mode });
+  }
+  const index = mockStorage.modes.findIndex((item) => item.id === mode.id);
+  if (index >= 0) {
+    mockStorage.modes[index] = copy(mode);
+  } else {
+    mockStorage.modes.push(copy(mode));
+  }
+  return copy(mode);
+}
+
+export async function deleteMode(modeId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("delete_mode", { modeId });
+  }
+  const mode = mockStorage.modes.find((item) => item.id === modeId);
+  if (!mode) {
+    throw new Error(`Mode '${modeId}' does not exist`);
+  }
+  if (mode.builtIn) {
+    throw new Error("Built-in Modes can be edited but not deleted");
+  }
+  mockStorage.modes = mockStorage.modes.filter((item) => item.id !== modeId);
+}
+
+export async function listProviders(): Promise<ProviderConfig[]> {
+  if (isTauriRuntime()) {
+    return invoke<ProviderConfig[]>("list_providers");
+  }
+  return mockStorage.providers.map((provider) => ({
+    ...copy(provider),
+    hasApiKey: mockStorage.providerKeys.has(provider.id),
+  }));
+}
+
+export async function saveProvider(provider: ProviderConfig): Promise<ProviderConfig> {
+  if (isTauriRuntime()) {
+    return invoke<ProviderConfig>("save_provider", { provider });
+  }
+  const persisted = { ...copy(provider), hasApiKey: false };
+  const index = mockStorage.providers.findIndex((item) => item.id === provider.id);
+  if (index >= 0) {
+    mockStorage.providers[index] = persisted;
+  } else {
+    mockStorage.providers.push(persisted);
+  }
+  return { ...copy(persisted), hasApiKey: mockStorage.providerKeys.has(provider.id) };
+}
+
+export async function setProviderApiKey(providerId: string, apiKey: string): Promise<void> {
+  if (!apiKey.trim()) {
+    throw new Error("API key must not be empty");
+  }
+  if (isTauriRuntime()) {
+    return invoke<void>("set_provider_api_key", { providerId, apiKey });
+  }
+  // Browser mocks intentionally retain only presence, never the key value.
+  mockStorage.providerKeys.add(providerId);
+}
+
+export async function deleteProviderApiKey(providerId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("delete_provider_api_key", { providerId });
+  }
+  mockStorage.providerKeys.delete(providerId);
+}
+
+export async function hasProviderApiKey(providerId: string): Promise<boolean> {
+  return isTauriRuntime()
+    ? invoke<boolean>("has_provider_api_key", { providerId })
+    : mockStorage.providerKeys.has(providerId);
+}
+
+export async function listVocabulary(): Promise<VocabularyEntry[]> {
+  return isTauriRuntime()
+    ? invoke<VocabularyEntry[]>("list_vocabulary")
+    : copy(mockStorage.vocabulary);
+}
+
+export async function saveVocabulary(entries: VocabularyEntry[]): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("save_vocabulary", { entries });
+  }
+  mockStorage.vocabulary = copy(entries);
+}
+
+export async function listReplacements(): Promise<ReplacementRule[]> {
+  return isTauriRuntime()
+    ? invoke<ReplacementRule[]>("list_replacements")
+    : copy(mockStorage.replacements);
+}
+
+export async function saveReplacements(rules: ReplacementRule[]): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("save_replacements", { rules });
+  }
+  mockStorage.replacements = copy(rules);
+}
+
+export async function loadStorageSnapshot() {
+  const [settings, modes, providers, vocabulary, replacements] = await Promise.all([
+    getSettings(),
+    listModes(),
+    listProviders(),
+    listVocabulary(),
+    listReplacements(),
+  ]);
+  return { settings, modes, providers, vocabulary, replacements };
 }
 
 export async function listenPipelineState(

@@ -65,6 +65,42 @@ pub enum EmailTone {
     Formal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderKind {
+    LocalWhisper,
+    LocalParakeet,
+    Openai,
+    Anthropic,
+    Gemini,
+    Ollama,
+    OpenaiCompat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderCapability {
+    Stt,
+    Llm,
+}
+
+/// Non-secret provider metadata. `hasApiKey` is runtime-only keyring status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderConfig {
+    pub id: String,
+    pub display_name: String,
+    pub kind: ProviderKind,
+    pub capabilities: Vec<ProviderCapability>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    pub requires_api_key: bool,
+    #[serde(default)]
+    pub has_api_key: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceModelRef {
@@ -107,6 +143,7 @@ pub struct Mode {
     pub voice_model: VoiceModelRef,
     pub llm_model: Option<LlmModelRef>,
     pub system_prompt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tone: Option<EmailTone>,
     pub context: ModeContextSettings,
     pub activation_rules: Vec<ActivationRule>,
@@ -117,6 +154,7 @@ pub struct Mode {
 pub struct VocabularyEntry {
     pub id: String,
     pub term: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
@@ -139,8 +177,11 @@ pub struct DictationMetrics {
     pub stt_latency_ms: u64,
     pub llm_latency_ms: u64,
     pub total_latency_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub estimated_cost_usd: Option<f64>,
 }
 
@@ -154,16 +195,69 @@ pub struct DictationRecord {
     pub mode_name: String,
     pub stt_provider: String,
     pub stt_model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub llm_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub llm_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub active_app_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub active_app_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_transcript: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub final_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_path: Option<String>,
     pub metrics: DictationMetrics,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryQuery {
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub mode_id: Option<String>,
+    #[serde(default)]
+    pub status: Option<DictationStatus>,
+    #[serde(default = "default_history_limit")]
+    pub limit: usize,
+    #[serde(default)]
+    pub offset: usize,
+}
+
+const fn default_history_limit() -> usize {
+    50
+}
+
+impl Default for HistoryQuery {
+    fn default() -> Self {
+        Self {
+            query: None,
+            mode_id: None,
+            status: None,
+            limit: default_history_limit(),
+            offset: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageSummary {
+    pub total_dictations: u64,
+    pub completed_dictations: u64,
+    pub failed_dictations: u64,
+    pub average_stt_latency_ms: f64,
+    pub average_llm_latency_ms: f64,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub estimated_cost_usd: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -277,6 +371,7 @@ pub struct PipelineStateEvent {
     pub mode_name: String,
     pub elapsed_ms: u64,
     pub confirm_cancel: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 

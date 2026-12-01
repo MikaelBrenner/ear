@@ -33,6 +33,17 @@ export type LlmProviderKind =
 
 export type EmailTone = "casual" | "neutral" | "formal";
 
+export type ProviderKind =
+  | "localWhisper"
+  | "localParakeet"
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "ollama"
+  | "openaiCompat";
+
+export type ProviderCapability = "stt" | "llm";
+
 export interface VoiceModelRef {
   providerId: string;
   providerKind: SttProviderKind;
@@ -75,11 +86,12 @@ export interface Mode {
 export interface ProviderConfig {
   id: string;
   displayName: string;
-  kind: SttProviderKind | LlmProviderKind;
-  capabilities: ("stt" | "llm")[];
+  kind: ProviderKind;
+  capabilities: ProviderCapability[];
   baseUrl?: string;
   defaultModel?: string;
   requiresApiKey: boolean;
+  /** Runtime-only keyring presence; never an API key value. */
   hasApiKey: boolean;
 }
 
@@ -127,6 +139,25 @@ export interface DictationRecord {
   errorMessage?: string;
   audioPath?: string;
   metrics: DictationMetrics;
+}
+
+export interface HistoryQuery {
+  query?: string;
+  modeId?: string;
+  status?: DictationStatus;
+  limit?: number;
+  offset?: number;
+}
+
+export interface UsageSummary {
+  totalDictations: number;
+  completedDictations: number;
+  failedDictations: number;
+  averageSttLatencyMs: number;
+  averageLlmLatencyMs: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  estimatedCostUsd: number;
 }
 
 export interface HotkeyConfig {

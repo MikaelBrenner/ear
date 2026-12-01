@@ -10,9 +10,12 @@ pub mod postprocess;
 pub mod storage;
 pub mod stt;
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
+use error::EarResult;
 use pipeline::PipelineOrchestrator;
+use platform::{KeyringSecretStore, SecretStore};
+use storage::{ConfigStore, HistoryStore, JsonConfigStore, SqliteHistoryStore};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -29,13 +32,24 @@ const TRAY_QUIT_ID: &str = "quit-ear";
 /// Shared application state managed by Tauri.
 pub struct AppState {
     pub pipeline: Arc<RwLock<PipelineOrchestrator>>,
+    pub history: Arc<dyn HistoryStore>,
+    pub config: Arc<dyn ConfigStore>,
+    pub secrets: Arc<dyn SecretStore>,
 }
 
-impl Default for AppState {
-    fn default() -> Self {
-        Self {
+impl AppState {
+    pub fn new(data_dir: impl AsRef<Path>) -> EarResult<Self> {
+        let data_dir = data_dir.as_ref();
+        Ok(Self {
             pipeline: Arc::new(RwLock::new(PipelineOrchestrator::new())),
-        }
+            history: Arc::new(SqliteHistoryStore::open(data_dir.join("history.sqlite"))?),
+            config: Arc::new(JsonConfigStore::new(data_dir.to_path_buf())?),
+            secrets: Arc::new(KeyringSecretStore::new()),
+        })
+    }
+
+    fn initialize() -> EarResult<Self> {
+        Self::new(storage::default_data_dir()?)
     }
 }
 
@@ -73,8 +87,11 @@ pub fn run() {
         )
         .try_init();
 
+    let app_state = AppState::initialize()
+        .unwrap_or_else(|error| panic!("failed to initialize Ear storage: {error}"));
+
     tauri::Builder::default()
-        .manage(AppState::default())
+        .manage(app_state)
         .setup(|app| {
             let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Ear", true, None::<&str>)?;
             let toggle_hud_item = MenuItem::with_id(
@@ -147,6 +164,20 @@ pub fn run() {
             commands::health_check,
             commands::get_pipeline_state,
             commands::toggle_hud_preview,
+            commands::storage::get_settings,
+            commands::storage::update_settings,
+            commands::storage::list_modes,
+            commands::storage::save_mode,
+            commands::storage::delete_mode,
+            commands::storage::list_providers,
+            commands::storage::save_provider,
+            commands::storage::set_provider_api_key,
+            commands::storage::delete_provider_api_key,
+            commands::storage::has_provider_api_key,
+            commands::storage::list_vocabulary,
+            commands::storage::save_vocabulary,
+            commands::storage::list_replacements,
+            commands::storage::save_replacements,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ear application");
