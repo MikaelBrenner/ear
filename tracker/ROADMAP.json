@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-01T13:35:55-03:00",
+  "updatedAt": "2026-12-01T15:26:22-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W2",
+  "nextWaveId": "W3",
   "waves": [
     {
       "id": "W0",
@@ -130,7 +130,9 @@
     {
       "id": "W2",
       "name": "Audio Engine, Mic Hot-Plug & Sound Cues",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-01T15:26:22-03:00",
+      "commit": "21257941fbd3922d41064ea0c41de557c9c22a02",
       "dependsOn": ["W1"],
       "planFile": "tracker/waves/wave-02.md",
       "goal": "Build resilient cross-platform microphone capture with 16kHz resampling, pre-roll ring buffer, 30Hz RMS waveform telemetry, WAV encoding, device hot-plug recovery, and start/stop audio cues.",
@@ -146,7 +148,7 @@
           "id": "W2-T1",
           "title": "Implement cpal capture stream + rubato 16kHz mono resampler + pre-roll buffer",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Captures arbitrary device sample rate/channels and outputs clean 16kHz mono f32 samples",
             "Pre-roll ring buffer (~250ms) prevents clipping initial syllables",
@@ -157,7 +159,7 @@
           "id": "W2-T2",
           "title": "Stream 30Hz RMS/peak waveform levels via ear://audio-level events",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Normalized RMS and multi-bar levels stream smoothly while recording with zero audio thread locks"
           ]
@@ -166,7 +168,7 @@
           "id": "W2-T3",
           "title": "Implement device enumeration, Follow System Default, and resilient hot-plug recovery",
           "layer": "platform",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Missing configured mic falls back cleanly to system default and emits ear://audio-device-changed",
             "Mid-recording disconnect finalizes captured audio gracefully instead of panicking"
@@ -176,7 +178,7 @@
           "id": "W2-T4",
           "title": "Bundle subtle start/stop sound cues and non-blocking rodio cue player",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Supports Soft, Crisp, Mechanical, and Off sound packs with adjustable volume",
             "IPC test_sound_cue command plays preview asynchronously"
