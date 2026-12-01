@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-01T13:19:01-03:00",
+  "updatedAt": "2026-12-01T13:35:55-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W1",
+  "nextWaveId": "W2",
   "waves": [
     {
       "id": "W0",
@@ -70,7 +70,9 @@
     {
       "id": "W1",
       "name": "Domain Models, Storage Layer & Secret Vault",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-01T13:35:55-03:00",
+      "commit": "cad5ade35d36d046f4d2bb1bec08da6e0516e237",
       "dependsOn": ["W0"],
       "planFile": "tracker/waves/wave-01.md",
       "goal": "Implement persistent SQLite FTS5 history store, portable JSON config/mode/vocab/replacement stores seeded with the 5 starter Modes, OS Keyring secret storage, and IPC commands.",
@@ -86,7 +88,7 @@
           "id": "W1-T1",
           "title": "Implement SqliteHistoryStore with migrations, FTS5 search, and retention purge",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Schema & FTS5 sync triggers migrate idempotently on startup",
             "CRUD, FTS5 full-text query, filter by mode/status, usage aggregation, and retention cleanup pass unit tests"
@@ -96,7 +98,7 @@
           "id": "W1-T2",
           "title": "Implement JsonConfigStore for Settings, Providers, Vocabulary, Replacements, and per-file Modes",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Atomic file writes (temp file + rename) prevent config corruption",
             "First launch seeds the 5 starter Modes (raw-voice, message, email, note, super) and default pricing.json",
@@ -107,7 +109,7 @@
           "id": "W1-T3",
           "title": "Implement KeyringSecretStore (Windows Credential Manager + macOS Keychain)",
           "layer": "platform",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "set/get/delete/has API key operations work via OS keyring",
             "No API key value is ever serialized into settings/providers JSON or emitted to frontend"
@@ -117,7 +119,7 @@
           "id": "W1-T4",
           "title": "Expose Storage & Secret Tauri IPC commands and connect Zustand store",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Commands for settings, modes, providers, vocab, replacements, and has_api_key work end-to-end",
             "Unit tests cover all storage/config/seed paths"
