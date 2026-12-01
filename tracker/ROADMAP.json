@@ -1,0 +1,491 @@
+{
+  "schemaVersion": 1,
+  "project": "Ear",
+  "targetVersion": "v1.0.0",
+  "updatedAt": "2026-12-01T12:55:00-03:00",
+  "activeWaveId": null,
+  "nextWaveId": "W0",
+  "waves": [
+    {
+      "id": "W0",
+      "name": "Toolchain Bootstrap & Runnable Tauri v2 Shell",
+      "status": "pending",
+      "dependsOn": [],
+      "planFile": "tracker/waves/wave-00.md",
+      "goal": "Ensure Rust/Tauri toolchain is installed and verify the Tauri v2 desktop shell boots cleanly on Windows/macOS with System Tray, Main Window, hidden HUD Window, and typed IPC health check.",
+      "verification": [
+        "bun run typecheck",
+        "bun run build",
+        "cargo check --manifest-path src-tauri/Cargo.toml",
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W0-T1",
+          "title": "Install/verify Rust stable toolchain & Tauri prerequisites",
+          "layer": "infra",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "rustc, cargo, and rustfmt/clippy are available on PATH",
+            "Visual Studio C++ linker works cleanly with cargo check on Windows (or Xcode CLI Tools on macOS)"
+          ]
+        },
+        {
+          "id": "W0-T2",
+          "title": "Resolve Cargo.lock and verify src-tauri compiles with zero errors",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "cargo check --manifest-path src-tauri/Cargo.toml succeeds",
+            "cargo test --manifest-path src-tauri/Cargo.toml passes",
+            "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets has zero errors"
+          ]
+        },
+        {
+          "id": "W0-T3",
+          "title": "Wire System Tray menu, Main Window toggle, and hidden HUD window bootstrap",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "App launches into System Tray + Main Window",
+            "Closing Main Window hides to tray instead of quitting; Tray Quit exits cleanly",
+            "Hidden HUD window mounts cleanly and responds to show/hide test command"
+          ]
+        },
+        {
+          "id": "W0-T4",
+          "title": "Verify end-to-end typed IPC health_check between React UI and Rust",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Main window displays live Rust version, platform, and feature flags from health_check command",
+            "Frontend still works gracefully with mock IPC when previewed via bun run dev"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W1",
+      "name": "Domain Models, Storage Layer & Secret Vault",
+      "status": "pending",
+      "dependsOn": ["W0"],
+      "planFile": "tracker/waves/wave-01.md",
+      "goal": "Implement persistent SQLite FTS5 history store, portable JSON config/mode/vocab/replacement stores seeded with the 5 starter Modes, OS Keyring secret storage, and IPC commands.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W1-T1",
+          "title": "Implement SqliteHistoryStore with migrations, FTS5 search, and retention purge",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Schema & FTS5 sync triggers migrate idempotently on startup",
+            "CRUD, FTS5 full-text query, filter by mode/status, usage aggregation, and retention cleanup pass unit tests"
+          ]
+        },
+        {
+          "id": "W1-T2",
+          "title": "Implement JsonConfigStore for Settings, Providers, Vocabulary, Replacements, and per-file Modes",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Atomic file writes (temp file + rename) prevent config corruption",
+            "First launch seeds the 5 starter Modes (raw-voice, message, email, note, super) and default pricing.json",
+            "Supports configurable portable data directory path"
+          ]
+        },
+        {
+          "id": "W1-T3",
+          "title": "Implement KeyringSecretStore (Windows Credential Manager + macOS Keychain)",
+          "layer": "platform",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "set/get/delete/has API key operations work via OS keyring",
+            "No API key value is ever serialized into settings/providers JSON or emitted to frontend"
+          ]
+        },
+        {
+          "id": "W1-T4",
+          "title": "Expose Storage & Secret Tauri IPC commands and connect Zustand store",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Commands for settings, modes, providers, vocab, replacements, and has_api_key work end-to-end",
+            "Unit tests cover all storage/config/seed paths"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W2",
+      "name": "Audio Engine, Mic Hot-Plug & Sound Cues",
+      "status": "pending",
+      "dependsOn": ["W1"],
+      "planFile": "tracker/waves/wave-02.md",
+      "goal": "Build resilient cross-platform microphone capture with 16kHz resampling, pre-roll ring buffer, 30Hz RMS waveform telemetry, WAV encoding, device hot-plug recovery, and start/stop audio cues.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W2-T1",
+          "title": "Implement cpal capture stream + rubato 16kHz mono resampler + pre-roll buffer",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Captures arbitrary device sample rate/channels and outputs clean 16kHz mono f32 samples",
+            "Pre-roll ring buffer (~250ms) prevents clipping initial syllables",
+            "Writes valid 16kHz 16-bit PCM WAV files verified by unit test"
+          ]
+        },
+        {
+          "id": "W2-T2",
+          "title": "Stream 30Hz RMS/peak waveform levels via ear://audio-level events",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Normalized RMS and multi-bar levels stream smoothly while recording with zero audio thread locks"
+          ]
+        },
+        {
+          "id": "W2-T3",
+          "title": "Implement device enumeration, Follow System Default, and resilient hot-plug recovery",
+          "layer": "platform",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Missing configured mic falls back cleanly to system default and emits ear://audio-device-changed",
+            "Mid-recording disconnect finalizes captured audio gracefully instead of panicking"
+          ]
+        },
+        {
+          "id": "W2-T4",
+          "title": "Bundle subtle start/stop sound cues and non-blocking rodio cue player",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Supports Soft, Crisp, Mechanical, and Off sound packs with adjustable volume",
+            "IPC test_sound_cue command plays preview asynchronously"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W3",
+      "name": "Platform Layer: Hotkeys, Non-Activating HUD, Context & Auto-Paste",
+      "status": "pending",
+      "dependsOn": ["W2"],
+      "planFile": "tracker/waves/wave-03.md",
+      "goal": "Implement Windows and macOS native integrations: hybrid PTT/Toggle/Cancel global hotkeys, non-focus-stealing HUD overlay, active app + selected text reader, clipboard-preserving auto-paste, and macOS permissions checker.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W3-T1",
+          "title": "Implement hybrid global hotkey engine (Win32 WH_KEYBOARD_LL + macOS CGEventTap)",
+          "layer": "platform",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Tap (< holdThresholdMs) toggles recording; hold (>= holdThresholdMs) triggers Push-to-Talk release stop",
+            "Supports Cancel (Esc), Cycle Mode, and Paste Last hotkeys without swallowing unrelated keystrokes",
+            "Unit tests verify hybrid Tap/Hold/Cancel state transitions independently of OS hooks"
+          ]
+        },
+        {
+          "id": "W3-T2",
+          "title": "Implement non-focus-stealing HUD controller (WS_EX_NOACTIVATE + tauri-nspanel) and HUD React view",
+          "layer": "platform",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Showing or interacting with HUD never steals focus from target application",
+            "HUD displays live waveform, Mini/Full toggle, active Mode badge, cancel confirmation (>5s), and remembers per-monitor position"
+          ]
+        },
+        {
+          "id": "W3-T3",
+          "title": "Implement ContextReader (Active App + Selected Text via UIA/AX + safe fallback)",
+          "layer": "platform",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Detects foreground app name, process/bundle ID, and window title on Windows and macOS",
+            "Captures highlighted text within <=120ms timeout without clobbering user clipboard"
+          ]
+        },
+        {
+          "id": "W3-T4",
+          "title": "Implement clipboard-preserving PasteService and macOS PermissionChecker",
+          "layer": "platform",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Snapshots clipboard -> writes output -> sends Ctrl+V / Cmd+V -> restores original clipboard after configurable delay",
+            "macOS permission status & System Settings deep-link helper works cleanly"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W4",
+      "name": "Cloud BYOK Providers, Post-Processing & Core Dictation Pipeline",
+      "status": "pending",
+      "dependsOn": ["W3"],
+      "planFile": "tracker/waves/wave-04.md",
+      "goal": "Deliver the first complete end-to-end BYOK dictation experience: OpenAI/Gemini/OpenAI-compat STT, OpenAI/Anthropic/Gemini/Ollama/OpenAI-compat LLM, Prompt Composer, Deterministic Replacements, PipelineOrchestrator, and Providers UI.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W4-T1",
+          "title": "Implement Cloud BYOK STT providers (OpenAI, Gemini Audio, Generic OpenAI-Compat)",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "All 3 STT providers pass HTTP mock-server tests verifying headers, multipart/JSON bodies, vocabulary prompt, and error handling"
+          ]
+        },
+        {
+          "id": "W4-T2",
+          "title": "Implement Cloud & Local-Server LLM providers (OpenAI, Anthropic, Gemini, Ollama discovery, OpenAI-Compat)",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "All 5 LLM provider adapters extract text + token usage accurately in mock-server tests",
+            "Ollama provider discovers installed models via GET /api/tags",
+            "Connection test command returns clear latency/error diagnostics"
+          ]
+        },
+        {
+          "id": "W4-T3",
+          "title": "Implement PromptComposer, ReplacementEngine, and BYOK cost estimator",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "PromptComposer cleanly wraps system prompt, vocabulary hints, active app, and selected text",
+            "ReplacementEngine supports ordered case-insensitive literal, whole-word, and regex substitutions with unit tests",
+            "Cost estimator calculates USD estimates from pricing.json ($0.00 for local)"
+          ]
+        },
+        {
+          "id": "W4-T4",
+          "title": "Wire PipelineOrchestrator end-to-end and build Providers/API Keys settings UI",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Full loop Hotkey -> Audio -> Save Pending WAV -> STT -> LLM -> Replacements -> Auto-Paste -> Commit History works end-to-end",
+            "Providers page allows configuring API keys (keyring-backed), Ollama URL + model refresh, custom OpenAI-compatible endpoints, and Test Connection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W5",
+      "name": "Local Model Manager & Embedded Inference (Whisper + Parakeet)",
+      "status": "pending",
+      "dependsOn": ["W4"],
+      "planFile": "tracker/waves/wave-05.md",
+      "goal": "Enable 100% offline local dictation with in-app Whisper & NVIDIA Parakeet model downloads, SHA-256 verification, GPU acceleration, idle RAM/VRAM unloading, and Models Manager UI.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "cargo check --manifest-path src-tauri/Cargo.toml --features local-all",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W5-T1",
+          "title": "Implement Local Model Catalog and resumable SHA-256 downloader",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Catalog exposes Whisper (Tiny..Large-v3-turbo) and Parakeet TDT (v2/v3 Int8) metadata",
+            "Supports HTTP Range resume, cancellation, throttled ear://model-download progress events, SHA-256 check, and delete"
+          ]
+        },
+        {
+          "id": "W5-T2",
+          "title": "Implement LocalWhisperProvider & LocalParakeetProvider via transcribe-rs",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Feature-gated local-whisper and local-parakeet backends transcribe 16kHz mono audio cleanly",
+            "Supports language auto-detect, fixed language, translate-to-English (Whisper), and vocabulary initial_prompt",
+            "Gracefully detects and reports active GPU/CPU accelerator (Vulkan/Metal/DirectML/CoreML/CPU)"
+          ]
+        },
+        {
+          "id": "W5-T3",
+          "title": "Implement Model Lifecycle Manager with idle RAM/VRAM unload timer",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Keeps active model warm across consecutive dictations and unloads cleanly after configurable idle timeout",
+            "Manual Unload Now command releases model memory immediately"
+          ]
+        },
+        {
+          "id": "W5-T4",
+          "title": "Build Models Manager UI (download progress, disk/VRAM info, custom model folder)",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Users can browse, download, cancel, delete, select active local models, and see loaded/unloaded status"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W6",
+      "name": "Modes Studio, App Auto-Activation & Vocabulary/Replacements UI",
+      "status": "pending",
+      "dependsOn": ["W4"],
+      "planFile": "tracker/waves/wave-06.md",
+      "goal": "Build the complete customization studio for Modes (built-in + custom + JSON import/export), App Auto-Activation rules, Custom Vocabulary, and Deterministic Text Replacements.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W6-T1",
+          "title": "Build Modes Studio UI (list, create, edit, duplicate, delete, JSON import/export)",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Users can configure Voice Model, language/translate, LLM Model or None, system prompt, context toggles (Active App / Selected Text), and email tone"
+          ]
+        },
+        {
+          "id": "W6-T2",
+          "title": "Wire App-Based Auto-Activation rules into PipelineOrchestrator and build rule picker UI",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Running-app picker lists foreground/open apps with process name / bundle ID",
+            "Recording automatically selects matching Mode when active app matches an activation rule"
+          ]
+        },
+        {
+          "id": "W6-T3",
+          "title": "Build Custom Vocabulary & Text Replacements UI with live regex tester and CSV/JSON import/export",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Users can add/edit/reorder vocabulary terms and replacement rules, test input strings live, and import/export CSV/JSON"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W7",
+      "name": "History Explorer, Audio Playback, Reprocessing & BYOK Telemetry",
+      "status": "pending",
+      "dependsOn": ["W5", "W6"],
+      "planFile": "tracker/waves/wave-07.md",
+      "goal": "Deliver searchable dictation history, audio replay, Raw vs Final inspection, one-click reprocessing through any model/mode, BYOK usage/cost metrics, and retention/privacy controls.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W7-T1",
+          "title": "Implement backend reprocess_dictation pipeline & audio streaming/playback IPC",
+          "layer": "rust",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Reprocessing can re-run STT+LLM or LLM-only on any saved WAV and updates SQLite + FTS5 cleanly",
+            "Unit tests verify failed-record recovery via reprocess"
+          ]
+        },
+        {
+          "id": "W7-T2",
+          "title": "Build History Explorer UI (FTS5 search, filters, Raw vs Processed diff, audio playback, Reprocess drawer)",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Instant search, mode/status filters, inline audio player, copy raw/final buttons, and Reprocess modal work smoothly"
+          ]
+        },
+        {
+          "id": "W7-T3",
+          "title": "Build BYOK Latency/Token/Cost dashboard & Retention/Privacy controls",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "Displays total dictations, avg STT/LLM latency, total tokens, estimated API spend",
+            "Supports auto-purge retention policy, Don't save audio files toggle, and manual audio/history purge"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W8",
+      "name": "Onboarding, Settings Polish, Packaging & Final v1 QA",
+      "status": "pending",
+      "dependsOn": ["W7"],
+      "planFile": "tracker/waves/wave-08.md",
+      "goal": "Complete first-run onboarding wizard, full Settings screen (hotkey recorder, audio, HUD, launch-at-login, portable backup), error hardening, and Windows/macOS installer packaging.",
+      "verification": [
+        "cargo test --manifest-path src-tauri/Cargo.toml",
+        "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets",
+        "bun run typecheck",
+        "bun run build",
+        "bun run tracker:check"
+      ],
+      "tasks": [
+        {
+          "id": "W8-T1",
+          "title": "Build First-Run Onboarding Wizard (permissions, mic check, hotkey setup, quick local model or BYOK key)",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "First launch guides user to a working dictation setup in <2 minutes with live test dictation box"
+          ]
+        },
+        {
+          "id": "W8-T2",
+          "title": "Complete Settings UI (Hotkey recorder, Sound cues, HUD preferences, Clipboard delay, Launch at Login, Data Dir backup)",
+          "layer": "ui",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "All AppSettings fields are editable, validated, persisted, and applied live without restarting"
+          ]
+        },
+        {
+          "id": "W8-T3",
+          "title": "Configure Windows (NSIS/MSI) & macOS (DMG/entitlements) Tauri bundles and complete v1 QA checklist",
+          "layer": "infra",
+          "status": "pending",
+          "acceptanceCriteria": [
+            "App icons, macOS Info.plist microphone/accessibility usage descriptions, and bundle configs are production-ready",
+            "All v1 PRD acceptance criteria verified and documented in wave-08.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+/**
+ * Canonical IPC types mirroring `src-tauri/src/domain/mod.rs` (`#[serde(rename_all = "camelCase")]`).
+ * Keep strictly synchronized whenever domain contracts evolve.
+ */
+
+export type PipelineState =
+  | "idle"
+  | "recording"
+  | "transcribing"
+  | "postProcessing"
+  | "delivering"
+  | "error";
+
+export type DictationStatus = "pending" | "completed" | "failed";
+
+export type HotkeyTriggerMode = "hybrid" | "pushToTalk" | "toggle";
+
+export type SoundCuePack = "soft" | "crisp" | "mechanical" | "off";
+
+export type SttProviderKind =
+  | "localWhisper"
+  | "localParakeet"
+  | "openai"
+  | "gemini"
+  | "openaiCompat";
+
+export type LlmProviderKind =
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "ollama"
+  | "openaiCompat";
+
+export type EmailTone = "casual" | "neutral" | "formal";
+
+export interface VoiceModelRef {
+  providerId: string;
+  providerKind: SttProviderKind;
+  modelId: string;
+  /** ISO-639-1 code (e.g. "en", "pt") or "auto". */
+  language: string;
+  translateToEnglish: boolean;
+}
+
+export interface LlmModelRef {
+  providerId: string;
+  providerKind: LlmProviderKind;
+  modelId: string;
+}
+
+export interface ModeContextSettings {
+  useActiveApp: boolean;
+  useSelectedText: boolean;
+}
+
+export interface ActivationRule {
+  /** Windows executable stem (e.g. "slack") or macOS bundle ID (e.g. "com.tinyspeck.slackmacgap"). */
+  appId: string;
+  displayName: string;
+}
+
+export interface Mode {
+  id: string;
+  name: string;
+  builtIn: boolean;
+  icon: string;
+  voiceModel: VoiceModelRef;
+  llmModel: LlmModelRef | null;
+  systemPrompt: string;
+  tone?: EmailTone;
+  context: ModeContextSettings;
+  activationRules: ActivationRule[];
+}
+
+export interface ProviderConfig {
+  id: string;
+  displayName: string;
+  kind: SttProviderKind | LlmProviderKind;
+  capabilities: ("stt" | "llm")[];
+  baseUrl?: string;
+  defaultModel?: string;
+  requiresApiKey: boolean;
+  hasApiKey: boolean;
+}
+
+export interface VocabularyEntry {
+  id: string;
+  term: string;
+  note?: string;
+}
+
+export interface ReplacementRule {
+  id: string;
+  pattern: string;
+  replacement: string;
+  isRegex: boolean;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  enabled: boolean;
+}
+
+export interface DictationMetrics {
+  audioDurationMs: number;
+  sttLatencyMs: number;
+  llmLatencyMs: number;
+  totalLatencyMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  estimatedCostUsd?: number;
+}
+
+export interface DictationRecord {
+  id: string;
+  createdAt: string;
+  status: DictationStatus;
+  modeId: string;
+  modeName: string;
+  sttProvider: string;
+  sttModel: string;
+  llmProvider?: string;
+  llmModel?: string;
+  activeAppName?: string;
+  activeAppId?: string;
+  selectedText?: string;
+  rawTranscript?: string;
+  finalText?: string;
+  errorMessage?: string;
+  audioPath?: string;
+  metrics: DictationMetrics;
+}
+
+export interface HotkeyConfig {
+  recordKey: string;
+  cancelKey: string;
+  cycleModeKey: string;
+  pasteLastKey: string;
+  triggerMode: HotkeyTriggerMode;
+  holdThresholdMs: number;
+}
+
+export interface HudConfig {
+  miniMode: boolean;
+  autoCloseAfterPaste: boolean;
+}
+
+export interface RetentionConfig {
+  saveAudioFiles: boolean;
+  retentionDays: number | null;
+  maxEntries: number | null;
+}
+
+export interface AppSettings {
+  activeModeId: string;
+  selectedMicId: string | null;
+  soundCuePack: SoundCuePack;
+  soundCueVolume: number;
+  clipboardRestoreDelayMs: number;
+  modelIdleUnloadMinutes: number;
+  launchAtLogin: boolean;
+  dataDir: string | null;
+  hotkeys: HotkeyConfig;
+  hud: HudConfig;
+  retention: RetentionConfig;
+}
+
+export interface HealthCheckResponse {
+  appName: string;
+  version: string;
+  platform: string;
+  arch: string;
+  enabledFeatures: string[];
+  runtime: "tauri" | "browser-mock";
+}
+
+export interface PipelineStateEvent {
+  state: PipelineState;
+  modeId: string;
+  modeName: string;
+  elapsedMs: number;
+  confirmCancel: boolean;
+  error?: string;
+}
+
+export interface AudioLevelEvent {
+  rms: number;
+  peak: number;
+  bars: number[];
+}
+
+export interface LocalModelInfo {
+  id: string;
+  displayName: string;
+  engine: "whisper" | "parakeet";
+  quantization: string;
+  diskSizeMb: number;
+  estimatedRamMb: number;
+  languages: string;
+  downloaded: boolean;
+  loaded: boolean;
+}

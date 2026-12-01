@@ -1,0 +1,43 @@
+[package]
+name = "ear"
+version = "0.1.0"
+description = "Local-first, BYOK desktop voice dictation and AI text transformation"
+authors = ["Ear Contributors"]
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "ear_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Dependencies added incrementally per wave (see tracker/ROADMAP.json):
+# Wave 1: rusqlite (bundled + fts5), keyring, directories
+# Wave 2: cpal, rubato, hound, rodio
+# Wave 3: arboard, crossbeam-channel, [windows] windows, [macos] tauri-nspanel, core-graphics, core-foundation
+# Wave 4: reqwest (rustls-tls, json, multipart), regex, base64
+# Wave 5: transcribe-rs (optional, gated behind local-whisper / local-parakeet), sha2, futures-util
+
+[features]
+default = []
+local-whisper = []
+local-parakeet = []
+local-all = ["local-whisper", "local-parakeet"]
+gpu-vulkan = ["local-whisper"]
+gpu-metal = ["local-whisper"]
+gpu-directml = ["local-parakeet"]
+gpu-coreml = ["local-parakeet"]
