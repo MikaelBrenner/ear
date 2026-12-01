@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   AudioWaveform,
   BookA,
@@ -9,7 +9,12 @@ import {
   Settings,
   Sliders,
 } from "lucide-react";
-import { getPipelineState, healthCheck, listenPipelineState } from "@/lib/tauri";
+import {
+  getPipelineState,
+  healthCheck,
+  listenPipelineState,
+  toggleHudPreview,
+} from "@/lib/tauri";
 import { useAppStore, type NavSection } from "@/stores/appStore";
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; wave: string }[] = [
@@ -25,6 +30,17 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; wave: strin
 export function MainApp() {
   const { activeSection, setActiveSection, health, setHealth, pipeline, setPipeline } =
     useAppStore();
+  const [hudPreviewVisible, setHudPreviewVisible] = useState(false);
+  const [hudPreviewError, setHudPreviewError] = useState<string | null>(null);
+
+  async function handleToggleHudPreview() {
+    try {
+      setHudPreviewVisible(await toggleHudPreview());
+      setHudPreviewError(null);
+    } catch (error) {
+      setHudPreviewError(error instanceof Error ? error.message : String(error));
+    }
+  }
 
   useEffect(() => {
     document.body.classList.add("main-body");
@@ -95,8 +111,19 @@ export function MainApp() {
             </span>
           </div>
           {health && (
-            <div className="mt-1.5 text-[11px] text-zinc-500">
-              v{health.version} · {health.platform}/{health.arch}
+            <div
+              className="mt-1.5 space-y-1 text-[11px] text-zinc-500"
+              data-testid="backend-health"
+            >
+              <div>
+                Backend v{health.version} · {health.platform}/{health.arch}
+              </div>
+              <div className="break-words">
+                Features:{" "}
+                {health.enabledFeatures.length > 0
+                  ? health.enabledFeatures.join(", ")
+                  : "default"}
+              </div>
             </div>
           )}
         </div>
@@ -134,6 +161,36 @@ export function MainApp() {
               BYOK OpenAI, Anthropic Claude, Google Gemini, OpenAI-compatible gateways, and local
               Ollama / LM Studio servers with Modes &amp; App Auto-Activation.
             </p>
+          </div>
+          <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5 sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-medium text-zinc-200">Desktop Shell</h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  Ear lives in the system tray. Closing this window hides it; use Tray → Quit to
+                  exit. The HUD starts hidden and can be previewed without starting a recording.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleToggleHudPreview()}
+                disabled={health?.runtime !== "tauri"}
+                title={
+                  health?.runtime === "browser-mock"
+                    ? "HUD preview is available in the desktop app"
+                    : "Toggle the native HUD window"
+                }
+                className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+              >
+                {hudPreviewVisible ? "Hide HUD Preview" : "Show HUD Preview"}
+              </button>
+            </div>
+            {health?.runtime === "browser-mock" && (
+              <p className="mt-3 text-xs text-amber-400">
+                Browser mock IPC is active; launch the Tauri shell to preview native windows.
+              </p>
+            )}
+            {hudPreviewError && <p className="mt-3 text-xs text-rose-400">{hudPreviewError}</p>}
           </div>
         </section>
       </main>

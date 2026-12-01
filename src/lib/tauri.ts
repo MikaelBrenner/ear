@@ -30,6 +30,13 @@ export async function healthCheck(): Promise<HealthCheckResponse> {
   return invoke<HealthCheckResponse>("health_check");
 }
 
+export async function toggleHudPreview(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return false;
+  }
+  return invoke<boolean>("toggle_hud_preview");
+}
+
 export async function getPipelineState(): Promise<PipelineStateEvent> {
   if (!isTauriRuntime()) {
     return {

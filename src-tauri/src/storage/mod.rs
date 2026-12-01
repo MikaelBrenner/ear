@@ -6,7 +6,12 @@ pub trait HistoryStore: Send + Sync {
     fn insert(&self, record: &DictationRecord) -> EarResult<()>;
     fn update(&self, record: &DictationRecord) -> EarResult<()>;
     fn get_by_id(&self, id: &str) -> EarResult<Option<DictationRecord>>;
-    fn search(&self, query: Option<&str>, limit: usize, offset: usize) -> EarResult<Vec<DictationRecord>>;
+    fn search(
+        &self,
+        query: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> EarResult<Vec<DictationRecord>>;
     fn delete(&self, id: &str) -> EarResult<()>;
 }
 

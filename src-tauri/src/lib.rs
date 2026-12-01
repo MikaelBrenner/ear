@@ -13,7 +13,18 @@ pub mod stt;
 use std::sync::Arc;
 
 use pipeline::PipelineOrchestrator;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, WindowEvent,
+};
 use tokio::sync::RwLock;
+
+const MAIN_WINDOW_LABEL: &str = "main";
+const HUD_WINDOW_LABEL: &str = "hud";
+const TRAY_OPEN_ID: &str = "open-ear";
+const TRAY_TOGGLE_HUD_ID: &str = "toggle-hud-preview";
+const TRAY_QUIT_ID: &str = "quit-ear";
 
 /// Shared application state managed by Tauri.
 pub struct AppState {
@@ -28,6 +39,31 @@ impl Default for AppState {
     }
 }
 
+fn show_main_window(app: &AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .ok_or_else(|| "Main window is unavailable".to_string())?;
+    window.show().map_err(|error| error.to_string())?;
+    window.unminimize().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
+}
+
+pub(crate) fn toggle_hud_visibility(app: &AppHandle) -> Result<bool, String> {
+    let window = app
+        .get_webview_window(HUD_WINDOW_LABEL)
+        .ok_or_else(|| "HUD window is unavailable".to_string())?;
+    let visible = window.is_visible().map_err(|error| error.to_string())?;
+
+    if visible {
+        window.hide().map_err(|error| error.to_string())?;
+    } else {
+        // Deliberately do not focus the HUD. Native non-activation hardening lands in W3.
+        window.show().map_err(|error| error.to_string())?;
+    }
+
+    Ok(!visible)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::fmt()
@@ -39,9 +75,78 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Ear", true, None::<&str>)?;
+            let toggle_hud_item = MenuItem::with_id(
+                app,
+                TRAY_TOGGLE_HUD_ID,
+                "Toggle HUD Preview",
+                true,
+                None::<&str>,
+            )?;
+            let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_item, &toggle_hud_item, &quit_item])?;
+
+            TrayIconBuilder::new()
+                .icon(
+                    app.default_window_icon()
+                        .ok_or("Ear tray icon is unavailable")?
+                        .clone(),
+                )
+                .tooltip("Ear")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    TRAY_OPEN_ID => {
+                        if let Err(error) = show_main_window(app) {
+                            tracing::error!(%error, "failed to open the Main window");
+                        }
+                    }
+                    TRAY_TOGGLE_HUD_ID => {
+                        if let Err(error) = toggle_hud_visibility(app) {
+                            tracing::error!(%error, "failed to toggle the HUD preview");
+                        }
+                    }
+                    TRAY_QUIT_ID => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        if let Err(error) = show_main_window(tray.app_handle()) {
+                            tracing::error!(%error, "failed to open the Main window from the tray");
+                        }
+                    }
+                })
+                .build(app)?;
+
+            let hud = app
+                .get_webview_window(HUD_WINDOW_LABEL)
+                .ok_or("HUD window was not created")?;
+            if hud.is_visible()? {
+                hud.hide()?;
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == MAIN_WINDOW_LABEL {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if let Err(error) = window.hide() {
+                        tracing::error!(%error, "failed to hide the Main window");
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::health_check,
             commands::get_pipeline_state,
+            commands::toggle_hud_preview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ear application");

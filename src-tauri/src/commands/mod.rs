@@ -1,4 +1,4 @@
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::domain::{HealthCheckResponse, PipelineStateEvent};
 use crate::AppState;
@@ -37,4 +37,45 @@ pub async fn health_check() -> HealthCheckResponse {
 pub async fn get_pipeline_state(state: State<'_, AppState>) -> Result<PipelineStateEvent, String> {
     let orchestrator = state.pipeline.read().await;
     Ok(orchestrator.snapshot())
+}
+
+/// Shows or hides the existing HUD window without focusing it.
+#[tauri::command]
+pub fn toggle_hud_preview(app: AppHandle) -> Result<bool, String> {
+    crate::toggle_hud_visibility(&app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn default_health_check_reports_tauri_and_target() {
+        let response = health_check().await;
+
+        assert_eq!(response.app_name, "Ear");
+        assert_eq!(response.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(response.runtime, "tauri");
+        assert_eq!(response.platform, std::env::consts::OS);
+        assert_eq!(response.arch, std::env::consts::ARCH);
+        assert_eq!(response.enabled_features, collect_enabled_features());
+    }
+
+    #[test]
+    fn health_check_uses_camel_case_ipc_fields() {
+        let response = HealthCheckResponse {
+            app_name: "Ear".to_string(),
+            version: "0.1.0".to_string(),
+            platform: "test".to_string(),
+            arch: "test".to_string(),
+            enabled_features: vec!["local-whisper".to_string()],
+            runtime: "tauri".to_string(),
+        };
+        let payload = serde_json::to_value(response).expect("health response should serialize");
+
+        assert!(payload.get("appName").is_some());
+        assert!(payload.get("enabledFeatures").is_some());
+        assert!(payload.get("app_name").is_none());
+        assert!(payload.get("enabled_features").is_none());
+    }
 }
