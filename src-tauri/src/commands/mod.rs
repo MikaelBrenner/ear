@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod platform;
 pub mod storage;
 
 use tauri::{AppHandle, State};

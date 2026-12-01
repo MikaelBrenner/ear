@@ -36,7 +36,10 @@ interface AppStoreState {
   setActiveSection: (section: NavSection) => void;
   setHealth: (health: HealthCheckResponse) => void;
   setPipeline: (pipeline: PipelineStateEvent) => void;
-  toggleHudMiniMode: () => void;
+  toggleHudMiniMode: () => Promise<void>;
+  setActiveMode: (modeId: string) => Promise<void>;
+  stopRecording: () => Promise<void>;
+  cancelRecording: () => Promise<void>;
   loadStorage: () => Promise<void>;
   updateSettings: (settings: AppSettings) => Promise<AppSettings>;
   saveMode: (mode: Mode) => Promise<Mode>;
@@ -48,7 +51,7 @@ interface AppStoreState {
   saveReplacements: (rules: ReplacementRule[]) => Promise<void>;
 }
 
-export const useAppStore = create<AppStoreState>((set) => ({
+export const useAppStore = create<AppStoreState>((set, get) => ({
   activeSection: "home",
   health: null,
   pipeline: {
@@ -69,12 +72,30 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setActiveSection: (activeSection) => set({ activeSection }),
   setHealth: (health) => set({ health }),
   setPipeline: (pipeline) => set({ pipeline }),
-  toggleHudMiniMode: () => set((state) => ({ hudMiniMode: !state.hudMiniMode })),
+  toggleHudMiniMode: async () => {
+    const settings = await ipc.setHudMiniMode(!get().hudMiniMode);
+    set({ settings, hudMiniMode: settings.hud.miniMode });
+  },
+  setActiveMode: async (modeId) => {
+    const pipeline = await ipc.setActiveMode(modeId);
+    const settings = get().settings;
+    set({
+      pipeline,
+      settings: settings ? { ...settings, activeModeId: modeId } : settings,
+    });
+  },
+  stopRecording: async () => set({ pipeline: await ipc.stopRecording() }),
+  cancelRecording: async () => set({ pipeline: await ipc.cancelRecording() }),
   loadStorage: async () => {
     set({ storageStatus: "loading", storageError: null });
     try {
       const snapshot = await ipc.loadStorageSnapshot();
-      set({ ...snapshot, storageStatus: "ready", storageError: null });
+      set({
+        ...snapshot,
+        hudMiniMode: snapshot.settings.hud.miniMode,
+        storageStatus: "ready",
+        storageError: null,
+      });
     } catch (error) {
       set({
         storageStatus: "error",
@@ -84,7 +105,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
   },
   updateSettings: async (settings) => {
     const updated = await ipc.updateSettings(settings);
-    set({ settings: updated });
+    set({ settings: updated, hudMiniMode: updated.hud.miniMode });
     return updated;
   },
   saveMode: async (mode) => {

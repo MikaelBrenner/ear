@@ -8,6 +8,8 @@ import type {
   HealthCheckResponse,
   Mode,
   ModeContextSettings,
+  PermissionKind,
+  PermissionsStatus,
   PipelineStateEvent,
   ProviderConfig,
   ReplacementRule,
@@ -60,6 +62,14 @@ function mockMode(
   };
 }
 
+let mockPipeline: PipelineStateEvent = {
+  state: "idle",
+  modeId: "message",
+  modeName: "Message",
+  elapsedMs: 0,
+  confirmCancel: false,
+};
+
 const mockStorage: {
   settings: AppSettings;
   modes: Mode[];
@@ -85,7 +95,7 @@ const mockStorage: {
       triggerMode: "hybrid",
       holdThresholdMs: 300,
     },
-    hud: { miniMode: false, autoCloseAfterPaste: true },
+    hud: { miniMode: false, autoCloseAfterPaste: true, positions: [] },
     retention: { saveAudioFiles: true, retentionDays: 30, maxEntries: null },
   },
   modes: [
@@ -154,15 +164,68 @@ export async function toggleHudPreview(): Promise<boolean> {
 
 export async function getPipelineState(): Promise<PipelineStateEvent> {
   if (!isTauriRuntime()) {
-    return {
-      state: "idle",
-      modeId: "message",
-      modeName: "Message",
-      elapsedMs: 0,
-      confirmCancel: false,
-    };
+    return copy(mockPipeline);
   }
   return invoke<PipelineStateEvent>("get_pipeline_state");
+}
+
+export async function setActiveMode(modeId: string): Promise<PipelineStateEvent> {
+  if (isTauriRuntime()) {
+    return invoke<PipelineStateEvent>("set_active_mode", { modeId });
+  }
+  const mode = mockStorage.modes.find((item) => item.id === modeId);
+  if (!mode) throw new Error(`Mode '${modeId}' does not exist`);
+  mockStorage.settings.activeModeId = modeId;
+  mockPipeline = { ...mockPipeline, modeId, modeName: mode.name, confirmCancel: false };
+  return copy(mockPipeline);
+}
+
+export async function stopRecording(): Promise<PipelineStateEvent> {
+  if (isTauriRuntime()) {
+    return invoke<PipelineStateEvent>("stop_recording");
+  }
+  if (mockPipeline.state === "recording") {
+    mockPipeline = { ...mockPipeline, state: "transcribing", elapsedMs: 0, confirmCancel: false };
+  }
+  return copy(mockPipeline);
+}
+
+export async function cancelRecording(): Promise<PipelineStateEvent> {
+  if (isTauriRuntime()) {
+    return invoke<PipelineStateEvent>("cancel_recording");
+  }
+  if (mockPipeline.state === "recording") {
+    if (mockPipeline.confirmCancel) {
+      mockPipeline = { ...mockPipeline, state: "idle", elapsedMs: 0, confirmCancel: false };
+    } else if (mockPipeline.elapsedMs >= 5_000) {
+      mockPipeline = { ...mockPipeline, confirmCancel: true };
+    } else {
+      mockPipeline = { ...mockPipeline, state: "idle", elapsedMs: 0, confirmCancel: false };
+    }
+  }
+  return copy(mockPipeline);
+}
+
+export async function setHudMiniMode(miniMode: boolean): Promise<AppSettings> {
+  if (isTauriRuntime()) {
+    return invoke<AppSettings>("set_hud_mini_mode", { miniMode });
+  }
+  mockStorage.settings.hud.miniMode = miniMode;
+  return copy(mockStorage.settings);
+}
+
+export async function getPermissionsStatus(): Promise<PermissionsStatus> {
+  if (isTauriRuntime()) {
+    return invoke<PermissionsStatus>("get_permissions_status");
+  }
+  return { microphoneGranted: true, accessibilityGranted: true };
+}
+
+export async function requestPermission(kind: PermissionKind): Promise<PermissionsStatus> {
+  if (isTauriRuntime()) {
+    return invoke<PermissionsStatus>("request_permission", { kind });
+  }
+  return { microphoneGranted: true, accessibilityGranted: true };
 }
 
 export async function getSettings(): Promise<AppSettings> {

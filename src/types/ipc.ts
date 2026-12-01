@@ -171,9 +171,16 @@ export interface HotkeyConfig {
   holdThresholdMs: number;
 }
 
+export interface HudMonitorPosition {
+  monitorKey: string;
+  x: number;
+  y: number;
+}
+
 export interface HudConfig {
   miniMode: boolean;
   autoCloseAfterPaste: boolean;
+  positions: HudMonitorPosition[];
 }
 
 export interface RetentionConfig {
@@ -194,6 +201,19 @@ export interface AppSettings {
   hotkeys: HotkeyConfig;
   hud: HudConfig;
   retention: RetentionConfig;
+}
+
+export type PermissionKind = "microphone" | "accessibility";
+
+export interface PermissionsStatus {
+  microphoneGranted: boolean;
+  accessibilityGranted: boolean;
+}
+
+export interface ActiveAppInfo {
+  appId: string;
+  appName: string;
+  windowTitle?: string;
 }
 
 export interface HealthCheckResponse {

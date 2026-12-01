@@ -10,16 +10,18 @@ import {
   Sliders,
 } from "lucide-react";
 import {
+  getPermissionsStatus,
   getPipelineState,
   healthCheck,
   listenAudioDeviceChanged,
   listenPipelineState,
   listAudioDevices,
+  requestPermission,
   testSoundCue,
   toggleHudPreview,
 } from "@/lib/tauri";
 import { useAppStore, type NavSection } from "@/stores/appStore";
-import type { AudioDeviceInfo, SoundCue } from "@/types/ipc";
+import type { AudioDeviceInfo, PermissionKind, PermissionsStatus, SoundCue } from "@/types/ipc";
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; wave: string }[] = [
   { id: "home", label: "Home", icon: Home, wave: "W0 / W8" },
@@ -54,6 +56,8 @@ export function MainApp() {
   const [activeAudioDevice, setActiveAudioDevice] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [cueStatus, setCueStatus] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<PermissionsStatus | null>(null);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
 
   async function handleToggleHudPreview() {
     try {
@@ -81,6 +85,15 @@ export function MainApp() {
     }
   }
 
+  async function handleRequestPermission(kind: PermissionKind) {
+    try {
+      setPermissions(await requestPermission(kind));
+      setPermissionError(null);
+    } catch (error) {
+      setPermissionError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   useEffect(() => {
     document.body.classList.add("main-body");
     let unlisten: (() => void) | undefined;
@@ -88,6 +101,9 @@ export function MainApp() {
     void healthCheck().then(setHealth).catch(console.error);
     void getPipelineState().then(setPipeline).catch(console.error);
     void loadStorage();
+    void getPermissionsStatus()
+      .then(setPermissions)
+      .catch((error) => setPermissionError(error instanceof Error ? error.message : String(error)));
     void listenPipelineState(setPipeline).then((fn) => {
       unlisten = fn;
     });
@@ -361,6 +377,43 @@ export function MainApp() {
                 {hudPreviewVisible ? "Hide HUD Preview" : "Show HUD Preview"}
               </button>
             </div>
+            {permissions && (
+              <div
+                className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-zinc-400"
+                data-testid="permissions-status"
+              >
+                <span>
+                  Microphone: {permissions.microphoneGranted ? "granted" : "required"}
+                </span>
+                <span>
+                  Accessibility:{" "}
+                  {health?.platform === "windows"
+                    ? "not required"
+                    : permissions.accessibilityGranted
+                      ? "granted"
+                      : "required"}
+                </span>
+                {health?.platform === "macos" && !permissions.microphoneGranted && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestPermission("microphone")}
+                    className="text-indigo-300 hover:text-indigo-200"
+                  >
+                    Enable Microphone
+                  </button>
+                )}
+                {health?.platform === "macos" && !permissions.accessibilityGranted && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestPermission("accessibility")}
+                    className="text-indigo-300 hover:text-indigo-200"
+                  >
+                    Open Accessibility Settings
+                  </button>
+                )}
+              </div>
+            )}
+            {permissionError && <p className="mt-3 text-xs text-rose-400">{permissionError}</p>}
             {health?.runtime === "browser-mock" && (
               <p className="mt-3 text-xs text-amber-400">
                 Browser mock IPC is active; launch the Tauri shell to preview native windows.

@@ -19,7 +19,10 @@ use audio::{
 use commands::audio::TauriAudioEventSink;
 use error::EarResult;
 use pipeline::PipelineOrchestrator;
-use platform::{KeyringSecretStore, SecretStore};
+use platform::{
+    overlay::NativeOverlayController, ContextReader, HotkeyManager, KeyringSecretStore,
+    OverlayController, PasteService, PermissionChecker, SecretStore,
+};
 use storage::{ConfigStore, HistoryStore, JsonConfigStore, SqliteHistoryStore};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -42,6 +45,10 @@ pub struct AppState {
     pub secrets: Arc<dyn SecretStore>,
     pub audio: Arc<dyn AudioCaptureEngine>,
     pub sound_cues: Arc<dyn SoundCuePlayer>,
+    pub hotkeys: Arc<dyn HotkeyManager>,
+    pub context: Arc<dyn ContextReader>,
+    pub paste: Arc<dyn PasteService>,
+    pub permissions: Arc<dyn PermissionChecker>,
 }
 
 impl AppState {
@@ -61,6 +68,10 @@ impl AppState {
             secrets: Arc::new(KeyringSecretStore::new()),
             audio: Arc::new(CpalAudioEngine::new(audio_events)),
             sound_cues: Arc::new(RodioCuePlayer::new()),
+            hotkeys: platform::native_hotkey_manager(),
+            context: platform::native_context_reader(),
+            paste: platform::native_paste_service(),
+            permissions: platform::native_permission_checker(),
         })
     }
 
@@ -79,18 +90,15 @@ fn show_main_window(app: &AppHandle) -> Result<(), String> {
 }
 
 pub(crate) fn toggle_hud_visibility(app: &AppHandle) -> Result<bool, String> {
-    let window = app
-        .get_webview_window(HUD_WINDOW_LABEL)
-        .ok_or_else(|| "HUD window is unavailable".to_string())?;
-    let visible = window.is_visible().map_err(|error| error.to_string())?;
-
+    let overlay = app
+        .try_state::<NativeOverlayController>()
+        .ok_or_else(|| "HUD controller is unavailable".to_string())?;
+    let visible = overlay.is_visible().map_err(|error| error.to_string())?;
     if visible {
-        window.hide().map_err(|error| error.to_string())?;
+        overlay.hide().map_err(|error| error.to_string())?;
     } else {
-        // Deliberately do not focus the HUD. Native non-activation hardening lands in W3.
-        window.show().map_err(|error| error.to_string())?;
+        overlay.show().map_err(|error| error.to_string())?;
     }
-
     Ok(!visible)
 }
 
@@ -103,15 +111,32 @@ pub fn run() {
         )
         .try_init();
 
-    tauri::Builder::default()
+    #[cfg(target_os = "macos")]
+    let builder = tauri::Builder::default().plugin(tauri_nspanel::init());
+    #[cfg(not(target_os = "macos"))]
+    let builder = tauri::Builder::default();
+
+    builder
         .setup(|app| {
             let audio_events = Arc::new(TauriAudioEventSink::new(app.handle().clone()));
             let app_state = AppState::initialize(audio_events)?;
-            let selected_mic_id = app_state.config.load_settings()?.selected_mic_id;
+            let settings = app_state.config.load_settings()?;
+            let selected_mic_id = settings.selected_mic_id;
+            let hud_mini_mode = settings.hud.mini_mode;
+            let hud_positions = settings.hud.positions.clone();
+            let config_store = app_state.config.clone();
             // Keep an in-memory pre-roll armed for fast recording starts. Failure
             // (for example, no attached mic) must not prevent the shell opening.
-            if let Err(error) = app_state.audio.arm(selected_mic_id.as_deref()) {
-                tracing::warn!(%error, "microphone pre-roll is not armed");
+            // Checking TCC status first also avoids an unsolicited macOS prompt.
+            let microphone_granted = app_state
+                .permissions
+                .status()
+                .map(|status| status.microphone_granted)
+                .unwrap_or(false);
+            if microphone_granted {
+                if let Err(error) = app_state.audio.arm(selected_mic_id.as_deref()) {
+                    tracing::warn!(%error, "microphone pre-roll is not armed");
+                }
             }
             app.manage(app_state);
 
@@ -166,6 +191,13 @@ pub fn run() {
             let hud = app
                 .get_webview_window(HUD_WINDOW_LABEL)
                 .ok_or("HUD window was not created")?;
+            let overlay = NativeOverlayController::new(
+                hud.clone(),
+                hud_mini_mode,
+                hud_positions,
+                config_store,
+            )?;
+            app.manage(overlay);
             if hud.is_visible()? {
                 hud.hide()?;
             }
@@ -180,6 +212,17 @@ pub fn run() {
                         tracing::error!(%error, "failed to hide the Main window");
                     }
                 }
+            } else if window.label() == HUD_WINDOW_LABEL
+                && matches!(
+                    event,
+                    WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. }
+                )
+            {
+                if let Some(overlay) = window.app_handle().try_state::<NativeOverlayController>() {
+                    if let Err(error) = overlay.remember_current_position() {
+                        tracing::debug!(%error, "failed to remember HUD monitor position");
+                    }
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -188,6 +231,12 @@ pub fn run() {
             commands::toggle_hud_preview,
             commands::audio::list_audio_devices,
             commands::audio::test_sound_cue,
+            commands::platform::set_active_mode,
+            commands::platform::stop_recording,
+            commands::platform::cancel_recording,
+            commands::platform::set_hud_mini_mode,
+            commands::platform::get_permissions_status,
+            commands::platform::request_permission,
             commands::storage::get_settings,
             commands::storage::update_settings,
             commands::storage::list_modes,

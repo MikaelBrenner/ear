@@ -291,11 +291,21 @@ impl Default for HotkeyConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HudMonitorPosition {
+    pub monitor_key: String,
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudConfig {
     pub mini_mode: bool,
     pub auto_close_after_paste: bool,
+    #[serde(default)]
+    pub positions: Vec<HudMonitorPosition>,
 }
 
 impl Default for HudConfig {
@@ -303,6 +313,7 @@ impl Default for HudConfig {
         Self {
             mini_mode: false,
             auto_close_after_paste: true,
+            positions: Vec::new(),
         }
     }
 }
@@ -357,6 +368,28 @@ impl Default for AppSettings {
             retention: RetentionConfig::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PermissionKind {
+    Microphone,
+    Accessibility,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionsStatus {
+    pub microphone_granted: bool,
+    pub accessibility_granted: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveAppInfo {
+    pub app_id: String,
+    pub app_name: String,
+    pub window_title: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
