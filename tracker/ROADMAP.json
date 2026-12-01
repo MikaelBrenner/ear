@@ -2,14 +2,16 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-01T12:55:00-03:00",
+  "updatedAt": "2026-12-01T13:19:01-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W0",
+  "nextWaveId": "W1",
   "waves": [
     {
       "id": "W0",
       "name": "Toolchain Bootstrap & Runnable Tauri v2 Shell",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-01T13:19:01-03:00",
+      "commit": "dc02ddbc9aa208433e3191f6c2bba7e025e616d7",
       "dependsOn": [],
       "planFile": "tracker/waves/wave-00.md",
       "goal": "Ensure Rust/Tauri toolchain is installed and verify the Tauri v2 desktop shell boots cleanly on Windows/macOS with System Tray, Main Window, hidden HUD Window, and typed IPC health check.",
@@ -25,7 +27,7 @@
           "id": "W0-T1",
           "title": "Install/verify Rust stable toolchain & Tauri prerequisites",
           "layer": "infra",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "rustc, cargo, and rustfmt/clippy are available on PATH",
             "Visual Studio C++ linker works cleanly with cargo check on Windows (or Xcode CLI Tools on macOS)"
@@ -35,7 +37,7 @@
           "id": "W0-T2",
           "title": "Resolve Cargo.lock and verify src-tauri compiles with zero errors",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "cargo check --manifest-path src-tauri/Cargo.toml succeeds",
             "cargo test --manifest-path src-tauri/Cargo.toml passes",
@@ -46,7 +48,7 @@
           "id": "W0-T3",
           "title": "Wire System Tray menu, Main Window toggle, and hidden HUD window bootstrap",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "App launches into System Tray + Main Window",
             "Closing Main Window hides to tray instead of quitting; Tray Quit exits cleanly",
@@ -57,7 +59,7 @@
           "id": "W0-T4",
           "title": "Verify end-to-end typed IPC health_check between React UI and Rust",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Main window displays live Rust version, platform, and feature flags from health_check command",
             "Frontend still works gracefully with mock IPC when previewed via bun run dev"
