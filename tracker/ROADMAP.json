@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-02T01:03:10-03:00",
+  "updatedAt": "2026-12-02T01:18:30-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W8",
+  "nextWaveId": null,
   "waves": [
     {
       "id": "W0",
@@ -461,7 +461,9 @@
     {
       "id": "W8",
       "name": "Onboarding, Settings Polish, Packaging & Final v1 QA",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-02T01:18:30-03:00",
+      "commit": "e2a94f9ff4efd749c97318e226d68bb1e7ad73eb",
       "dependsOn": ["W7"],
       "planFile": "tracker/waves/wave-08.md",
       "goal": "Complete first-run onboarding wizard, full Settings screen (hotkey recorder, audio, HUD, launch-at-login, portable backup), error hardening, and Windows/macOS installer packaging.",
@@ -477,7 +479,7 @@
           "id": "W8-T1",
           "title": "Build First-Run Onboarding Wizard (permissions, mic check, hotkey setup, quick local model or BYOK key)",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "First launch guides user to a working dictation setup in <2 minutes with live test dictation box"
           ]
@@ -486,7 +488,7 @@
           "id": "W8-T2",
           "title": "Complete Settings UI (Hotkey recorder, Sound cues, HUD preferences, Clipboard delay, Launch at Login, Data Dir backup)",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "All AppSettings fields are editable, validated, persisted, and applied live without restarting"
           ]
@@ -495,7 +497,7 @@
           "id": "W8-T3",
           "title": "Configure Windows (NSIS/MSI) & macOS (DMG/entitlements) Tauri bundles and complete v1 QA checklist",
           "layer": "infra",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "App icons, macOS Info.plist microphone/accessibility usage descriptions, and bundle configs are production-ready",
             "All v1 PRD acceptance criteria verified and documented in wave-08.md"
