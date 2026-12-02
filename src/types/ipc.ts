@@ -97,6 +97,13 @@ export interface ProviderConfig {
   hasApiKey: boolean;
 }
 
+export interface ProviderConnectionResult {
+  providerId: string;
+  success: boolean;
+  latencyMs: number;
+  error?: string;
+}
+
 export interface VocabularyEntry {
   id: string;
   term: string;

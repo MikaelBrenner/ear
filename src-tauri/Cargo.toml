@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 arboard = "3.7"
 async-trait = "0.1"
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.15"
 crossbeam-channel = "0.5"
@@ -25,6 +26,8 @@ keyring = "3"
 ringbuf = "0.4"
 rodio = "0.20"
 rubato = "0.16"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
 # The bundled SQLite build includes FTS5; rusqlite has no separate `fts5` feature.
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -64,7 +67,6 @@ objc2-foundation = "0.3"
 tauri-nspanel = "2.1.1"
 
 # Dependencies added incrementally per wave (see tracker/ROADMAP.json):
-# Wave 4: reqwest (rustls-tls, json, multipart), regex, base64
 # Wave 5: transcribe-rs (optional, gated behind local-whisper / local-parakeet), sha2, futures-util
 
 [features]

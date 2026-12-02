@@ -116,6 +116,10 @@ impl ConfigStore for JsonConfigStore {
         self.write_json(SETTINGS_FILE, settings)
     }
 
+    fn load_pricing(&self) -> EarResult<serde_json::Value> {
+        Self::load_pricing(self)
+    }
+
     fn list_modes(&self) -> EarResult<Vec<Mode>> {
         let _guard = self.lock()?;
         let directory = self.data_dir.join("modes");

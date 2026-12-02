@@ -1,6 +1,6 @@
 mod history;
 mod json;
-mod seeds;
+pub(crate) mod seeds;
 
 use std::path::PathBuf;
 
@@ -30,6 +30,7 @@ pub trait HistoryStore: Send + Sync {
 pub trait ConfigStore: Send + Sync {
     fn load_settings(&self) -> EarResult<AppSettings>;
     fn save_settings(&self, settings: &AppSettings) -> EarResult<()>;
+    fn load_pricing(&self) -> EarResult<serde_json::Value>;
     fn list_modes(&self) -> EarResult<Vec<Mode>>;
     fn save_mode(&self, mode: &Mode) -> EarResult<()>;
     fn delete_mode(&self, mode_id: &str) -> EarResult<()>;

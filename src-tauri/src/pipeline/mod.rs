@@ -1,7 +1,10 @@
+pub mod dictation;
+
 use std::time::{Duration, Instant};
 
+pub use self::dictation::ActiveDictation;
 use crate::{
-    domain::{PipelineState, PipelineStateEvent},
+    domain::{Mode, PipelineState, PipelineStateEvent},
     error::{EarError, EarResult},
 };
 
@@ -22,6 +25,7 @@ pub struct PipelineOrchestrator {
     confirm_cancel: bool,
     last_error: Option<String>,
     recording_started_at: Option<Instant>,
+    active_dictation: Option<ActiveDictation>,
 }
 
 impl Default for PipelineOrchestrator {
@@ -39,6 +43,7 @@ impl PipelineOrchestrator {
             confirm_cancel: false,
             last_error: None,
             recording_started_at: None,
+            active_dictation: None,
         }
     }
 
@@ -63,7 +68,24 @@ impl PipelineOrchestrator {
         Ok(())
     }
 
-    pub fn stop_recording(&mut self) -> EarResult<()> {
+    pub fn begin_dictation(&mut self, dictation: ActiveDictation, now: Instant) -> EarResult<()> {
+        if self.state != PipelineState::Idle && self.state != PipelineState::Error {
+            return Err(EarError::InvalidTransition(format!(
+                "cannot start recording from {:?}",
+                self.state
+            )));
+        }
+        self.state = PipelineState::Recording;
+        self.active_mode_id = dictation.mode.id.clone();
+        self.active_mode_name = dictation.mode.name.clone();
+        self.active_dictation = Some(dictation);
+        self.confirm_cancel = false;
+        self.last_error = None;
+        self.recording_started_at = Some(now);
+        Ok(())
+    }
+
+    pub fn stop_recording(&mut self) -> EarResult<Option<ActiveDictation>> {
         if self.state != PipelineState::Recording {
             return Err(EarError::InvalidTransition(format!(
                 "cannot stop recording from {:?}",
@@ -73,7 +95,7 @@ impl PipelineOrchestrator {
         self.state = PipelineState::Transcribing;
         self.confirm_cancel = false;
         self.recording_started_at = None;
-        Ok(())
+        Ok(self.active_dictation.take())
     }
 
     pub fn cancel_recording(&mut self, now: Instant) -> CancelDecision {
@@ -103,6 +125,30 @@ impl PipelineOrchestrator {
         self.confirm_cancel = false;
     }
 
+    pub fn set_active_mode_definition(&mut self, mode: &Mode) {
+        self.active_mode_id = mode.id.clone();
+        self.active_mode_name = mode.name.clone();
+        if let Some(dictation) = self.active_dictation.as_mut() {
+            dictation.mode = mode.clone();
+        }
+        self.confirm_cancel = false;
+    }
+
+    pub fn mark_post_processing(&mut self) {
+        if self.state == PipelineState::Transcribing {
+            self.state = PipelineState::PostProcessing;
+        }
+    }
+
+    pub fn mark_delivering(&mut self) {
+        if matches!(
+            self.state,
+            PipelineState::Transcribing | PipelineState::PostProcessing
+        ) {
+            self.state = PipelineState::Delivering;
+        }
+    }
+
     pub fn mark_idle(&mut self) {
         self.reset_to_idle();
     }
@@ -112,6 +158,7 @@ impl PipelineOrchestrator {
         self.last_error = Some(error.into());
         self.confirm_cancel = false;
         self.recording_started_at = None;
+        self.active_dictation = None;
     }
 
     pub fn snapshot(&self) -> PipelineStateEvent {
@@ -133,6 +180,7 @@ impl PipelineOrchestrator {
         self.confirm_cancel = false;
         self.last_error = None;
         self.recording_started_at = None;
+        self.active_dictation = None;
     }
 }
 

@@ -1,7 +1,12 @@
+mod gemini;
+mod openai;
+
 use async_trait::async_trait;
 
+pub use self::gemini::GeminiSttProvider;
+pub use self::openai::OpenAiSttProvider;
 use crate::audio::AudioClip;
-use crate::error::EarResult;
+use crate::error::{EarError, EarResult};
 
 #[derive(Debug, Clone)]
 pub struct SttRequest {
@@ -25,4 +30,9 @@ pub struct SttResponse {
 pub trait SttProvider: Send + Sync {
     fn id(&self) -> &str;
     async fn transcribe(&self, request: SttRequest) -> EarResult<SttResponse>;
+    async fn test_connection(&self, _model_id: &str) -> EarResult<u64> {
+        Err(EarError::NotImplemented(
+            "connection testing for this STT provider",
+        ))
+    }
 }

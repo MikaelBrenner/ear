@@ -5,6 +5,7 @@ import type {
   AudioDeviceChangedEvent,
   AudioDeviceInfo,
   AudioLevelEvent,
+  DictationRecord,
   HealthCheckResponse,
   Mode,
   ModeContextSettings,
@@ -12,6 +13,7 @@ import type {
   PermissionsStatus,
   PipelineStateEvent,
   ProviderConfig,
+  ProviderConnectionResult,
   ReplacementRule,
   SoundCue,
   SoundCuePack,
@@ -180,6 +182,22 @@ export async function setActiveMode(modeId: string): Promise<PipelineStateEvent>
   return copy(mockPipeline);
 }
 
+export async function startRecording(): Promise<PipelineStateEvent> {
+  if (isTauriRuntime()) {
+    return invoke<PipelineStateEvent>("start_recording");
+  }
+  if (mockPipeline.state === "idle" || mockPipeline.state === "error") {
+    mockPipeline = {
+      ...mockPipeline,
+      state: "recording",
+      elapsedMs: 0,
+      confirmCancel: false,
+      error: undefined,
+    };
+  }
+  return copy(mockPipeline);
+}
+
 export async function stopRecording(): Promise<PipelineStateEvent> {
   if (isTauriRuntime()) {
     return invoke<PipelineStateEvent>("stop_recording");
@@ -321,6 +339,66 @@ export async function hasProviderApiKey(providerId: string): Promise<boolean> {
     : mockStorage.providerKeys.has(providerId);
 }
 
+export async function testProviderConnection(
+  providerId: string,
+): Promise<ProviderConnectionResult> {
+  if (isTauriRuntime()) {
+    return invoke<ProviderConnectionResult>("test_provider_connection", { providerId });
+  }
+  const provider = mockStorage.providers.find((item) => item.id === providerId);
+  if (!provider) {
+    return {
+      providerId,
+      success: false,
+      latencyMs: 1,
+      error: "provider is not configured",
+    };
+  }
+  if (provider.requiresApiKey && !mockStorage.providerKeys.has(providerId)) {
+    return {
+      providerId,
+      success: false,
+      latencyMs: 2,
+      error: `an API key is required for provider '${providerId}'`,
+    };
+  }
+  if (provider.kind === "openaiCompat" && !provider.baseUrl?.trim()) {
+    return {
+      providerId,
+      success: false,
+      latencyMs: 2,
+      error: `a base URL is required for custom provider '${providerId}'`,
+    };
+  }
+  if (provider.kind === "openaiCompat" && !provider.defaultModel?.trim()) {
+    return {
+      providerId,
+      success: false,
+      latencyMs: 2,
+      error: "a default model is required for a custom provider",
+    };
+  }
+  return {
+    providerId,
+    success: true,
+    latencyMs: 14,
+  };
+}
+
+export async function discoverOllamaModels(baseUrl?: string): Promise<string[]> {
+  const normalizedBaseUrl = baseUrl?.trim() ? baseUrl.trim() : null;
+  if (isTauriRuntime()) {
+    return invoke<string[]>("discover_ollama_models", { baseUrl: normalizedBaseUrl });
+  }
+  return ["qwen2.5:3b", "llama3.2:3b"];
+}
+
+export async function pasteLastTranscription(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("paste_last_transcription");
+  }
+}
+
 export async function listVocabulary(): Promise<VocabularyEntry[]> {
   return isTauriRuntime()
     ? invoke<VocabularyEntry[]>("list_vocabulary")
@@ -412,4 +490,13 @@ export async function listenAudioDeviceChanged(
   return listen<AudioDeviceChangedEvent>("ear://audio-device-changed", (e) =>
     handler(e.payload),
   );
+}
+
+export async function listenDictationComplete(
+  handler: (event: DictationRecord) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DictationRecord>("ear://dictation-complete", (e) => handler(e.payload));
 }

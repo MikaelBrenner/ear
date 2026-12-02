@@ -21,6 +21,7 @@ import {
   toggleHudPreview,
 } from "@/lib/tauri";
 import { useAppStore, type NavSection } from "@/stores/appStore";
+import { ProvidersApp } from "@/windows/main/ProvidersApp";
 import type { AudioDeviceInfo, PermissionKind, PermissionsStatus, SoundCue } from "@/types/ipc";
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; wave: string }[] = [
@@ -216,11 +217,17 @@ export function MainApp() {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{currentNav.label}</h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Scaffold ready — implementation tracked in{" "}
-              <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-300">
-                tracker/ROADMAP.json
-              </code>{" "}
-              ({currentNav.wave}).
+              {activeSection === "providers" ? (
+                "Manage cloud BYOK credentials, local Ollama servers, and custom OpenAI-compatible endpoints."
+              ) : (
+                <>
+                  Scaffold ready — implementation tracked in{" "}
+                  <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-300">
+                    tracker/ROADMAP.json
+                  </code>{" "}
+                  ({currentNav.wave}).
+                </>
+              )}
             </p>
           </div>
           <div className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300">
@@ -229,6 +236,9 @@ export function MainApp() {
           </div>
         </header>
 
+        {activeSection === "providers" ? (
+          <ProvidersApp />
+        ) : (
         <section className="grid max-w-3xl gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">
             <h2 className="text-sm font-medium text-zinc-200">Stage 1 · Speech-to-Text</h2>
@@ -422,6 +432,7 @@ export function MainApp() {
             {hudPreviewError && <p className="mt-3 text-xs text-rose-400">{hudPreviewError}</p>}
           </div>
         </section>
+        )}
       </main>
     </div>
   );

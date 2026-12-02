@@ -2,21 +2,29 @@ pub mod audio;
 pub mod commands;
 pub mod domain;
 pub mod error;
+pub mod http;
 pub mod llm;
 pub mod models;
 pub mod pipeline;
 pub mod platform;
 pub mod postprocess;
+pub mod providers;
 pub mod storage;
 pub mod stt;
+#[cfg(test)]
+pub mod test_support;
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 use audio::{
     AudioCaptureEngine, CpalAudioEngine, NullAudioEventSink, RodioCuePlayer, SharedAudioEventSink,
     SoundCuePlayer,
 };
-use commands::audio::TauriAudioEventSink;
+use commands::{audio::TauriAudioEventSink, dictation::TauriHotkeyActionSink};
+use domain::DictationRecord;
 use error::EarResult;
 use pipeline::PipelineOrchestrator;
 use platform::{
@@ -49,6 +57,8 @@ pub struct AppState {
     pub context: Arc<dyn ContextReader>,
     pub paste: Arc<dyn PasteService>,
     pub permissions: Arc<dyn PermissionChecker>,
+    pub data_dir: PathBuf,
+    pub last_transcript: Arc<Mutex<Option<DictationRecord>>>,
 }
 
 impl AppState {
@@ -72,6 +82,8 @@ impl AppState {
             context: platform::native_context_reader(),
             paste: platform::native_paste_service(),
             permissions: platform::native_permission_checker(),
+            data_dir: data_dir.to_path_buf(),
+            last_transcript: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -124,6 +136,8 @@ pub fn run() {
             let selected_mic_id = settings.selected_mic_id;
             let hud_mini_mode = settings.hud.mini_mode;
             let hud_positions = settings.hud.positions.clone();
+            let hotkey_config = settings.hotkeys.clone();
+            let hotkey_manager = app_state.hotkeys.clone();
             let config_store = app_state.config.clone();
             // Keep an in-memory pre-roll armed for fast recording starts. Failure
             // (for example, no attached mic) must not prevent the shell opening.
@@ -198,6 +212,10 @@ pub fn run() {
                 config_store,
             )?;
             app.manage(overlay);
+            let hotkey_sink = Arc::new(TauriHotkeyActionSink::new(app.handle().clone()));
+            if let Err(error) = hotkey_manager.start(&hotkey_config, hotkey_sink) {
+                tracing::warn!(%error, "global hotkeys are not active");
+            }
             if hud.is_visible()? {
                 hud.hide()?;
             }
@@ -232,11 +250,15 @@ pub fn run() {
             commands::audio::list_audio_devices,
             commands::audio::test_sound_cue,
             commands::platform::set_active_mode,
-            commands::platform::stop_recording,
-            commands::platform::cancel_recording,
+            commands::dictation::start_recording,
+            commands::dictation::stop_recording,
+            commands::dictation::cancel_recording,
+            commands::dictation::paste_last_transcription,
             commands::platform::set_hud_mini_mode,
             commands::platform::get_permissions_status,
             commands::platform::request_permission,
+            commands::providers::test_provider_connection,
+            commands::providers::discover_ollama_models,
             commands::storage::get_settings,
             commands::storage::update_settings,
             commands::storage::list_modes,

@@ -1,5 +1,7 @@
 pub mod audio;
+pub mod dictation;
 pub mod platform;
+pub mod providers;
 pub mod storage;
 
 use tauri::{AppHandle, State};
