@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-02T00:18:00-03:00",
+  "updatedAt": "2026-12-02T00:38:30-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W5",
+  "nextWaveId": "W6",
   "waves": [
     {
       "id": "W0",
@@ -309,7 +309,9 @@
     {
       "id": "W5",
       "name": "Local Model Manager & Embedded Inference (Whisper + Parakeet)",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-02T00:38:30-03:00",
+      "commit": "400e255929f8ac3ef8168555b78746068303ca5c",
       "dependsOn": ["W4"],
       "planFile": "tracker/waves/wave-05.md",
       "goal": "Enable 100% offline local dictation with in-app Whisper & NVIDIA Parakeet model downloads, SHA-256 verification, GPU acceleration, idle RAM/VRAM unloading, and Models Manager UI.",
@@ -325,7 +327,7 @@
           "id": "W5-T1",
           "title": "Implement Local Model Catalog and resumable SHA-256 downloader",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Catalog exposes Whisper (Tiny..Large-v3-turbo) and Parakeet TDT (v2/v3 Int8) metadata",
             "Supports HTTP Range resume, cancellation, throttled ear://model-download progress events, SHA-256 check, and delete"
@@ -335,7 +337,7 @@
           "id": "W5-T2",
           "title": "Implement LocalWhisperProvider & LocalParakeetProvider via transcribe-rs",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Feature-gated local-whisper and local-parakeet backends transcribe 16kHz mono audio cleanly",
             "Supports language auto-detect, fixed language, translate-to-English (Whisper), and vocabulary initial_prompt",
@@ -346,7 +348,7 @@
           "id": "W5-T3",
           "title": "Implement Model Lifecycle Manager with idle RAM/VRAM unload timer",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Keeps active model warm across consecutive dictations and unloads cleanly after configurable idle timeout",
             "Manual Unload Now command releases model memory immediately"
@@ -356,7 +358,7 @@
           "id": "W5-T4",
           "title": "Build Models Manager UI (download progress, disk/VRAM info, custom model folder)",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Users can browse, download, cancel, delete, select active local models, and see loaded/unloaded status"
           ]
