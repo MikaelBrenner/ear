@@ -1,9 +1,18 @@
-use tauri::State;
+use std::sync::{atomic::Ordering, Arc};
+
+use chrono::Utc;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
-    domain::{AppSettings, Mode, ProviderConfig, ReplacementRule, VocabularyEntry},
+    commands::dictation::TauriHotkeyActionSink,
+    domain::{
+        AppSettings, DataPathsInfo, Mode, PipelineState, PortableBackup, ProviderConfig,
+        ReplacementRule, VocabularyEntry,
+    },
     error::{EarError, EarResult},
-    platform::SecretStore,
+    platform::{
+        hotkeys::HotkeyBindings, overlay::NativeOverlayController, OverlayController, SecretStore,
+    },
     storage::ConfigStore,
     AppState,
 };
@@ -14,12 +23,149 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
-pub fn update_settings(
+pub async fn update_settings(
     settings: AppSettings,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AppSettings, String> {
-    state.config.save_settings(&settings).map_err(ipc_error)?;
+    apply_and_save_settings(settings, &app, &state)
+        .await
+        .map_err(ipc_error)
+}
+
+#[tauri::command]
+pub fn get_data_paths(state: State<'_, AppState>) -> Result<DataPathsInfo, String> {
+    let models_dir = state.models.models_root().map_err(ipc_error)?;
+    Ok(DataPathsInfo {
+        data_dir: state.data_dir.to_string_lossy().into_owned(),
+        models_dir: models_dir.to_string_lossy().into_owned(),
+        database_path: state
+            .data_dir
+            .join("history.sqlite")
+            .to_string_lossy()
+            .into_owned(),
+        audio_dir: state.data_dir.join("audio").to_string_lossy().into_owned(),
+    })
+}
+
+#[tauri::command]
+pub fn export_portable_backup(state: State<'_, AppState>) -> Result<PortableBackup, String> {
+    export_portable_backup_with_store(state.config.as_ref()).map_err(ipc_error)
+}
+
+#[tauri::command]
+pub async fn import_portable_backup(
+    backup: PortableBackup,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AppSettings, String> {
+    if backup.schema_version != 1 {
+        return Err(format!(
+            "unsupported portable backup schema version {}",
+            backup.schema_version
+        ));
+    }
+    HotkeyBindings::from_config(&backup.settings.hotkeys).map_err(ipc_error)?;
+    for mode in &backup.modes {
+        state.config.save_mode(mode).map_err(ipc_error)?;
+    }
+    for provider in &backup.providers {
+        let mut sanitized = provider.clone();
+        sanitized.has_api_key = false;
+        state.config.save_provider(&sanitized).map_err(ipc_error)?;
+    }
+    state
+        .config
+        .save_vocabulary(&backup.vocabulary)
+        .map_err(ipc_error)?;
+    state
+        .config
+        .save_replacements(&backup.replacements)
+        .map_err(ipc_error)?;
+    apply_and_save_settings(backup.settings, &app, &state)
+        .await
+        .map_err(ipc_error)
+}
+
+async fn apply_and_save_settings(
+    mut settings: AppSettings,
+    app: &AppHandle,
+    state: &AppState,
+) -> EarResult<AppSettings> {
+    if !settings.sound_cue_volume.is_finite() {
+        return Err(EarError::Config(
+            "sound cue volume must be finite".to_string(),
+        ));
+    }
+    settings.sound_cue_volume = settings.sound_cue_volume.clamp(0.0, 1.0);
+    HotkeyBindings::from_config(&settings.hotkeys)?;
+
+    let previous = state.config.load_settings()?;
+    state.config.save_settings(&settings)?;
+
+    if previous.hotkeys != settings.hotkeys && !state.hotkeys_paused.load(Ordering::Acquire) {
+        let sink = Arc::new(TauriHotkeyActionSink::new(app.clone()));
+        if let Err(error) = state.hotkeys.start(&settings.hotkeys, sink) {
+            tracing::warn!(%error, "failed to rebind global hotkeys after settings update");
+        }
+    }
+
+    if previous.selected_mic_id != settings.selected_mic_id {
+        let is_idle = state.pipeline.read().await.snapshot().state == PipelineState::Idle;
+        if is_idle {
+            if let Err(error) = state.audio.arm(settings.selected_mic_id.as_deref()) {
+                tracing::warn!(%error, "failed to arm newly selected microphone");
+            }
+        }
+    }
+
+    if previous.hud.mini_mode != settings.hud.mini_mode {
+        if let Some(overlay) = app.try_state::<NativeOverlayController>() {
+            let _ = overlay.set_mini_mode(settings.hud.mini_mode);
+        }
+    }
+
+    if previous.active_mode_id != settings.active_mode_id {
+        if let Some(mode) = state
+            .config
+            .list_modes()?
+            .into_iter()
+            .find(|item| item.id == settings.active_mode_id)
+        {
+            let snapshot = {
+                let mut pipeline = state.pipeline.write().await;
+                pipeline.set_active_mode_definition(&mode);
+                pipeline.snapshot()
+            };
+            let _ = app.emit("ear://pipeline-state", &snapshot);
+        }
+    }
+
+    if previous.launch_at_login != settings.launch_at_login {
+        crate::platform::set_launch_at_login(settings.launch_at_login)?;
+    }
+
     Ok(settings)
+}
+
+fn export_portable_backup_with_store(config: &dyn ConfigStore) -> EarResult<PortableBackup> {
+    let settings = config.load_settings()?;
+    let modes = config.list_modes()?;
+    let mut providers = config.list_providers()?;
+    for provider in &mut providers {
+        provider.has_api_key = false;
+    }
+    let vocabulary = config.load_vocabulary()?;
+    let replacements = config.load_replacements()?;
+    Ok(PortableBackup {
+        schema_version: 1,
+        exported_at: Utc::now().to_rfc3339(),
+        settings,
+        modes,
+        providers,
+        vocabulary,
+        replacements,
+    })
 }
 
 #[tauri::command]
@@ -318,5 +464,31 @@ mod tests {
             }],
         )
         .is_err());
+    }
+
+    #[test]
+    fn portable_backup_exports_config_without_any_api_key_material() {
+        let directory = tempfile::TempDir::new().expect("temp directory");
+        let config = JsonConfigStore::new(directory.path()).expect("config store");
+        config
+            .save_provider(&ProviderConfig {
+                id: "openai".to_string(),
+                display_name: "OpenAI".to_string(),
+                kind: ProviderKind::Openai,
+                capabilities: vec![ProviderCapability::Stt, ProviderCapability::Llm],
+                base_url: None,
+                default_model: Some("gpt-4.1-mini".to_string()),
+                requires_api_key: true,
+                has_api_key: true,
+            })
+            .expect("save provider");
+        let backup = export_portable_backup_with_store(&config).expect("export portable backup");
+        assert_eq!(backup.schema_version, 1);
+        assert!(backup
+            .providers
+            .iter()
+            .all(|provider| !provider.has_api_key));
+        let json = serde_json::to_string(&backup).expect("serialize backup");
+        assert!(!json.contains("apiKey"));
     }
 }

@@ -6,6 +6,7 @@ import type {
   AudioDeviceChangedEvent,
   AudioDeviceInfo,
   AudioLevelEvent,
+  DataPathsInfo,
   DictationRecord,
   HealthCheckResponse,
   HistoryQuery,
@@ -16,6 +17,7 @@ import type {
   PermissionKind,
   PermissionsStatus,
   PipelineStateEvent,
+  PortableBackup,
   ProviderConfig,
   ProviderConnectionResult,
   ReplacementRule,
@@ -94,6 +96,7 @@ const mockStorage: {
     clipboardRestoreDelayMs: 150,
     modelIdleUnloadMinutes: 10,
     launchAtLogin: false,
+    onboardingCompleted: false,
     dataDir: null,
     modelsDir: null,
     hotkeys: {
@@ -1161,4 +1164,66 @@ export async function readAudioBase64(recordId: string): Promise<string | null> 
     return null;
   }
   return createMockWavBase64();
+}
+
+export async function getDataPaths(): Promise<DataPathsInfo> {
+  if (isTauriRuntime()) {
+    return invoke<DataPathsInfo>("get_data_paths");
+  }
+  return {
+    dataDir: "browser-mock://data",
+    modelsDir: mockStorage.settings.modelsDir || "browser-mock://data/models",
+    databasePath: "browser-mock://data/history.sqlite",
+    audioDir: "browser-mock://data/audio",
+  };
+}
+
+export async function exportPortableBackup(): Promise<PortableBackup> {
+  if (isTauriRuntime()) {
+    return invoke<PortableBackup>("export_portable_backup");
+  }
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    settings: copy(mockStorage.settings),
+    modes: copy(mockStorage.modes),
+    providers: mockStorage.providers.map((provider) => ({
+      ...copy(provider),
+      hasApiKey: false,
+    })),
+    vocabulary: copy(mockStorage.vocabulary),
+    replacements: copy(mockStorage.replacements),
+  };
+}
+
+export async function importPortableBackup(backup: PortableBackup): Promise<AppSettings> {
+  if (isTauriRuntime()) {
+    return invoke<AppSettings>("import_portable_backup", { backup });
+  }
+  if (backup.schemaVersion !== 1) {
+    throw new Error(`unsupported portable backup schema version ${backup.schemaVersion}`);
+  }
+  mockStorage.modes = copy(backup.modes);
+  mockStorage.providers = backup.providers.map((provider) => ({
+    ...copy(provider),
+    hasApiKey: mockStorage.providerKeys.has(provider.id),
+  }));
+  mockStorage.vocabulary = copy(backup.vocabulary);
+  mockStorage.replacements = copy(backup.replacements);
+  mockStorage.settings = copy(backup.settings);
+  mockPipeline = {
+    ...mockPipeline,
+    modeId: mockStorage.settings.activeModeId,
+    modeName:
+      mockStorage.modes.find((mode) => mode.id === mockStorage.settings.activeModeId)?.name ??
+      mockStorage.settings.activeModeId,
+  };
+  return copy(mockStorage.settings);
+}
+
+export async function listenNavigate(handler: (section: string) => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<string>("ear://navigate", (e) => handler(e.payload));
 }

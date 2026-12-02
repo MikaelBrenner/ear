@@ -14,8 +14,9 @@ use std::{
     cell::RefCell,
     collections::HashSet,
     ffi::c_void,
+    fs,
     panic::{catch_unwind, AssertUnwindSafe},
-    path::Path,
+    path::{Path, PathBuf},
     ptr,
     sync::{
         atomic::{AtomicBool, AtomicPtr, Ordering},
@@ -1276,6 +1277,90 @@ where
     }
 }
 
+pub fn set_launch_at_login(enabled: bool) -> EarResult<()> {
+    let plist_path = launch_agent_plist_path()?;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|error| {
+            EarError::Platform(format!(
+                "failed to resolve current executable path: {error}"
+            ))
+        })?;
+        write_launch_agent_plist(&plist_path, &exe)
+    } else {
+        remove_launch_agent_plist(&plist_path)
+    }
+}
+
+fn launch_agent_plist_path() -> EarResult<PathBuf> {
+    directories::BaseDirs::new()
+        .map(|dirs| {
+            dirs.home_dir()
+                .join("Library")
+                .join("LaunchAgents")
+                .join("com.ear.app.plist")
+        })
+        .ok_or_else(|| EarError::Platform("could not resolve user home directory".to_string()))
+}
+
+fn write_launch_agent_plist(plist_path: &Path, exe: &Path) -> EarResult<()> {
+    if let Some(parent) = plist_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| {
+            EarError::Platform(format!(
+                "failed to create LaunchAgents directory {}: {error}",
+                parent.display()
+            ))
+        })?;
+    }
+    let contents = render_launch_agent_plist(exe);
+    fs::write(plist_path, contents).map_err(|error| {
+        EarError::Platform(format!(
+            "failed to write LaunchAgent {}: {error}",
+            plist_path.display()
+        ))
+    })
+}
+
+fn remove_launch_agent_plist(plist_path: &Path) -> EarResult<()> {
+    match fs::remove_file(plist_path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(EarError::Platform(format!(
+            "failed to remove LaunchAgent {}: {error}",
+            plist_path.display()
+        ))),
+    }
+}
+
+fn render_launch_agent_plist(exe: &Path) -> String {
+    let escaped = escape_xml(&exe.to_string_lossy());
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.ear.app</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{escaped}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+"#
+    )
+}
+
+fn escape_xml(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1346,5 +1431,16 @@ mod tests {
         assert!(behavior.contains(NSWindowCollectionBehavior::Stationary));
         assert!(behavior.contains(NSWindowCollectionBehavior::IgnoresCycle));
         assert!(!behavior.contains(NSWindowCollectionBehavior::ParticipatesInCycle));
+    }
+
+    #[test]
+    fn launch_agent_plist_renders_and_escapes_executable_path() {
+        let plist = render_launch_agent_plist(Path::new(
+            "/Applications/Ear & Audio.app/Contents/MacOS/Ear",
+        ));
+        assert!(plist.contains("<key>Label</key>"));
+        assert!(plist.contains("<string>com.ear.app</string>"));
+        assert!(plist.contains("/Applications/Ear &amp; Audio.app/Contents/MacOS/Ear"));
+        assert!(plist.contains("<key>RunAtLoad</key>"));
     }
 }

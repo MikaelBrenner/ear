@@ -204,11 +204,29 @@ export interface AppSettings {
   clipboardRestoreDelayMs: number;
   modelIdleUnloadMinutes: number;
   launchAtLogin: boolean;
+  onboardingCompleted?: boolean;
   dataDir: string | null;
   modelsDir: string | null;
   hotkeys: HotkeyConfig;
   hud: HudConfig;
   retention: RetentionConfig;
+}
+
+export interface DataPathsInfo {
+  dataDir: string;
+  modelsDir: string;
+  databasePath: string;
+  audioDir: string;
+}
+
+export interface PortableBackup {
+  schemaVersion: number;
+  exportedAt: string;
+  settings: AppSettings;
+  modes: Mode[];
+  providers: ProviderConfig[];
+  vocabulary: VocabularyEntry[];
+  replacements: ReplacementRule[];
 }
 
 export type PermissionKind = "microphone" | "accessibility";

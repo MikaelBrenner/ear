@@ -96,3 +96,13 @@ pub fn native_permission_checker() -> Arc<dyn PermissionChecker> {
 pub fn native_permission_checker() -> Arc<dyn PermissionChecker> {
     Arc::new(macos::MacPermissionChecker::new())
 }
+
+#[cfg(target_os = "windows")]
+pub fn set_launch_at_login(enabled: bool) -> EarResult<()> {
+    windows::set_launch_at_login(enabled)
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_launch_at_login(enabled: bool) -> EarResult<()> {
+    macos::set_launch_at_login(enabled)
+}

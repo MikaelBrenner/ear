@@ -21,11 +21,11 @@ use std::{
 
 use crossbeam_channel::{bounded, Receiver, Sender};
 use windows::{
-    core::{Interface, BOOL},
+    core::{Interface, BOOL, PCWSTR},
     Win32::{
         Foundation::{
-            CloseHandle, GetLastError, SetLastError, ERROR_SUCCESS, HANDLE, HINSTANCE, HWND,
-            LPARAM, LRESULT, WPARAM,
+            CloseHandle, GetLastError, SetLastError, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE,
+            HINSTANCE, HWND, LPARAM, LRESULT, WPARAM,
         },
         System::{
             Com::{
@@ -33,6 +33,10 @@ use windows::{
                 COINIT_MULTITHREADED,
             },
             LibraryLoader::GetModuleHandleW,
+            Registry::{
+                RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+                HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ,
+            },
             Threading::{
                 GetCurrentProcessId, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
                 PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -1012,6 +1016,91 @@ fn win32_error_message() -> String {
     win32_error(code.0)
 }
 
+pub fn set_launch_at_login(enabled: bool) -> EarResult<()> {
+    let subkey = to_wide_null(r"Software\Microsoft\Windows\CurrentVersion\Run");
+    let value_name = to_wide_null("Ear");
+    let mut raw_key = HKEY::default();
+    // SAFETY: opening the current user's Run registry key with KEY_SET_VALUE
+    // writes only the user's own autostart entry and returns a handle owned by
+    // RegKeyHandle below.
+    let open_status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            Some(0),
+            KEY_SET_VALUE,
+            &mut raw_key,
+        )
+    };
+    if open_status != ERROR_SUCCESS {
+        return Err(EarError::Platform(format!(
+            "failed to open Windows startup registry key: {}",
+            win32_error(open_status.0)
+        )));
+    }
+    let _guard = RegKeyHandle(raw_key);
+
+    if enabled {
+        let exe = std::env::current_exe().map_err(|error| {
+            EarError::Platform(format!(
+                "failed to resolve current executable path: {error}"
+            ))
+        })?;
+        let data = to_wide_null(&run_registry_command(&exe));
+        let bytes = unsafe {
+            std::slice::from_raw_parts(
+                data.as_ptr().cast::<u8>(),
+                data.len() * std::mem::size_of::<u16>(),
+            )
+        };
+        // SAFETY: `_guard.0` is a valid opened HKEY and `bytes` is a NUL-terminated UTF-16 buffer.
+        let status = unsafe {
+            RegSetValueExW(
+                _guard.0,
+                PCWSTR(value_name.as_ptr()),
+                Some(0),
+                REG_SZ,
+                Some(bytes),
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(EarError::Platform(format!(
+                "failed to enable Launch at Login in registry: {}",
+                win32_error(status.0)
+            )));
+        }
+    } else {
+        // SAFETY: `_guard.0` is valid and `value_name` is NUL-terminated UTF-16.
+        let status = unsafe { RegDeleteValueW(_guard.0, PCWSTR(value_name.as_ptr())) };
+        if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND {
+            return Err(EarError::Platform(format!(
+                "failed to disable Launch at Login in registry: {}",
+                win32_error(status.0)
+            )));
+        }
+    }
+    Ok(())
+}
+
+struct RegKeyHandle(HKEY);
+
+impl Drop for RegKeyHandle {
+    fn drop(&mut self) {
+        if !self.0 .0.is_null() {
+            // SAFETY: `self.0` was opened via RegOpenKeyExW and is closed once.
+            let _ = unsafe { RegCloseKey(self.0) };
+        }
+    }
+}
+
+fn to_wide_null(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn run_registry_command(exe: &Path) -> String {
+    format!("\"{}\"", exe.display())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1115,5 +1204,13 @@ mod tests {
                 assert!(!title.trim().is_empty());
             }
         }
+    }
+
+    #[test]
+    fn launch_at_login_registry_value_quotes_executable_path() {
+        assert_eq!(
+            run_registry_command(Path::new(r"C:\Program Files\Ear\ear.exe")),
+            "\"C:\\Program Files\\Ear\\ear.exe\""
+        );
     }
 }

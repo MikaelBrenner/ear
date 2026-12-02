@@ -16,7 +16,10 @@ pub mod test_support;
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -24,7 +27,10 @@ use audio::{
     AudioCaptureEngine, CpalAudioEngine, NullAudioEventSink, RodioCuePlayer, SharedAudioEventSink,
     SoundCuePlayer,
 };
-use commands::{audio::TauriAudioEventSink, dictation::TauriHotkeyActionSink};
+use commands::{
+    audio::TauriAudioEventSink,
+    dictation::{set_active_mode_impl, TauriHotkeyActionSink},
+};
 use domain::DictationRecord;
 use error::EarResult;
 use models::ModelManager;
@@ -35,17 +41,20 @@ use platform::{
 };
 use storage::{ConfigStore, HistoryStore, JsonConfigStore, SqliteHistoryStore};
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, WindowEvent,
 };
 use tokio::sync::RwLock;
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const HUD_WINDOW_LABEL: &str = "hud";
 const TRAY_OPEN_ID: &str = "open-ear";
+const TRAY_HISTORY_ID: &str = "open-history";
+const TRAY_PAUSE_HOTKEYS_ID: &str = "pause-hotkeys";
 const TRAY_TOGGLE_HUD_ID: &str = "toggle-hud-preview";
 const TRAY_QUIT_ID: &str = "quit-ear";
+const TRAY_MODE_PREFIX: &str = "tray-mode:";
 
 /// Shared application state managed by Tauri.
 pub struct AppState {
@@ -56,6 +65,7 @@ pub struct AppState {
     pub audio: Arc<dyn AudioCaptureEngine>,
     pub sound_cues: Arc<dyn SoundCuePlayer>,
     pub hotkeys: Arc<dyn HotkeyManager>,
+    pub hotkeys_paused: Arc<AtomicBool>,
     pub context: Arc<dyn ContextReader>,
     pub paste: Arc<dyn PasteService>,
     pub permissions: Arc<dyn PermissionChecker>,
@@ -87,6 +97,7 @@ impl AppState {
             audio: Arc::new(CpalAudioEngine::new(audio_events)),
             sound_cues: Arc::new(RodioCuePlayer::new()),
             hotkeys: platform::native_hotkey_manager(),
+            hotkeys_paused: Arc::new(AtomicBool::new(false)),
             context: platform::native_context_reader(),
             paste: platform::native_paste_service(),
             permissions: platform::native_permission_checker(),
@@ -165,6 +176,48 @@ pub fn run() {
             app.manage(app_state);
 
             let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Ear", true, None::<&str>)?;
+            let history_item = MenuItem::with_id(
+                app,
+                TRAY_HISTORY_ID,
+                "History & Telemetry",
+                true,
+                None::<&str>,
+            )?;
+
+            let modes = config_store.list_modes().unwrap_or_default();
+            let active_mode_id = settings.active_mode_id.clone();
+            let mut mode_items = Vec::new();
+            for mode in modes.into_iter().take(12) {
+                let item = CheckMenuItem::with_id(
+                    app,
+                    format!("{TRAY_MODE_PREFIX}{}", mode.id),
+                    &mode.name,
+                    true,
+                    mode.id == active_mode_id,
+                    None::<&str>,
+                )?;
+                mode_items.push(item);
+            }
+            let mode_item_refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = mode_items
+                .iter()
+                .map(|item| item as &dyn tauri::menu::IsMenuItem<tauri::Wry>)
+                .collect();
+            let mode_submenu = Submenu::with_id_and_items(
+                app,
+                "tray-modes",
+                "Active Mode",
+                true,
+                &mode_item_refs,
+            )?;
+
+            let pause_hotkeys_item = CheckMenuItem::with_id(
+                app,
+                TRAY_PAUSE_HOTKEYS_ID,
+                "Pause Global Hotkeys",
+                true,
+                false,
+                None::<&str>,
+            )?;
             let toggle_hud_item = MenuItem::with_id(
                 app,
                 TRAY_TOGGLE_HUD_ID,
@@ -172,8 +225,23 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
+            let separator = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &toggle_hud_item, &quit_item])?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &open_item,
+                    &history_item,
+                    &mode_submenu,
+                    &pause_hotkeys_item,
+                    &toggle_hud_item,
+                    &separator,
+                    &quit_item,
+                ],
+            )?;
+
+            let tray_mode_items = mode_items.clone();
+            let tray_pause_item = pause_hotkeys_item.clone();
 
             TrayIconBuilder::new()
                 .icon(
@@ -184,19 +252,61 @@ pub fn run() {
                 .tooltip("Ear")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    TRAY_OPEN_ID => {
+                .on_menu_event(move |app, event| {
+                    let event_id = event.id.as_ref();
+                    if event_id == TRAY_OPEN_ID {
                         if let Err(error) = show_main_window(app) {
                             tracing::error!(%error, "failed to open the Main window");
                         }
-                    }
-                    TRAY_TOGGLE_HUD_ID => {
+                    } else if event_id == TRAY_HISTORY_ID {
+                        if let Err(error) = show_main_window(app) {
+                            tracing::error!(%error, "failed to open Main window for History");
+                        }
+                        let _ = app.emit("ear://navigate", "history");
+                    } else if event_id == TRAY_PAUSE_HOTKEYS_ID {
+                        if let Some(state) = app.try_state::<AppState>() {
+                            let paused = !state.hotkeys_paused.load(Ordering::Acquire);
+                            let result = if paused {
+                                state.hotkeys.stop()
+                            } else {
+                                state.config.load_settings().and_then(|cfg| {
+                                    state.hotkeys.start(
+                                        &cfg.hotkeys,
+                                        Arc::new(TauriHotkeyActionSink::new(app.clone())),
+                                    )
+                                })
+                            };
+                            match result {
+                                Ok(()) => {
+                                    state.hotkeys_paused.store(paused, Ordering::Release);
+                                    let _ = tray_pause_item.set_checked(paused);
+                                }
+                                Err(error) => {
+                                    tracing::error!(%error, "failed to toggle hotkeys pause state");
+                                }
+                            }
+                        }
+                    } else if event_id == TRAY_TOGGLE_HUD_ID {
                         if let Err(error) = toggle_hud_visibility(app) {
                             tracing::error!(%error, "failed to toggle the HUD preview");
                         }
+                    } else if event_id == TRAY_QUIT_ID {
+                        if let Some(state) = app.try_state::<AppState>() {
+                            let _ = state.hotkeys.stop();
+                        }
+                        app.exit(0);
+                    } else if let Some(mode_id) = event_id.strip_prefix(TRAY_MODE_PREFIX) {
+                        for item in &tray_mode_items {
+                            let _ = item.set_checked(item.id().as_ref() == event_id);
+                        }
+                        let app_handle = app.clone();
+                        let mode_id = mode_id.to_string();
+                        tauri::async_runtime::spawn(async move {
+                            if let Err(error) = set_active_mode_impl(&app_handle, &mode_id).await {
+                                tracing::warn!(%error, "failed to switch active mode from tray");
+                            }
+                        });
                     }
-                    TRAY_QUIT_ID => app.exit(0),
-                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -286,6 +396,9 @@ pub fn run() {
             commands::models::unload_loaded_models,
             commands::storage::get_settings,
             commands::storage::update_settings,
+            commands::storage::get_data_paths,
+            commands::storage::export_portable_backup,
+            commands::storage::import_portable_backup,
             commands::storage::list_modes,
             commands::storage::save_mode,
             commands::storage::delete_mode,

@@ -267,7 +267,7 @@ pub struct UsageSummary {
     pub estimated_cost_usd: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HotkeyConfig {
     pub record_key: String,
@@ -299,7 +299,7 @@ pub struct HudMonitorPosition {
     pub y: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudConfig {
     pub mini_mode: bool,
@@ -346,6 +346,8 @@ pub struct AppSettings {
     pub clipboard_restore_delay_ms: u64,
     pub model_idle_unload_minutes: u32,
     pub launch_at_login: bool,
+    #[serde(default)]
+    pub onboarding_completed: bool,
     pub data_dir: Option<String>,
     #[serde(default)]
     pub models_dir: Option<String>,
@@ -364,6 +366,7 @@ impl Default for AppSettings {
             clipboard_restore_delay_ms: 150,
             model_idle_unload_minutes: 10,
             launch_at_login: false,
+            onboarding_completed: false,
             data_dir: None,
             models_dir: None,
             hotkeys: HotkeyConfig::default(),
@@ -483,4 +486,25 @@ pub struct ModelDownloadProgress {
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataPathsInfo {
+    pub data_dir: String,
+    pub models_dir: String,
+    pub database_path: String,
+    pub audio_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableBackup {
+    pub schema_version: u32,
+    pub exported_at: String,
+    pub settings: AppSettings,
+    pub modes: Vec<Mode>,
+    pub providers: Vec<ProviderConfig>,
+    pub vocabulary: Vec<VocabularyEntry>,
+    pub replacements: Vec<ReplacementRule>,
 }

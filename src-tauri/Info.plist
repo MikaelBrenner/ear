@@ -2,7 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDisplayName</key>
+  <string>Ear</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Ear uses the microphone to transcribe your dictation.</string>
+  <string>Ear uses the microphone to capture and transcribe your voice dictation locally or via your chosen BYOK provider.</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>Ear needs Accessibility permission to listen for your global dictation hotkey, read selected text when enabled, and paste transcribed text at the active cursor.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Ear uses Automation permissions only to inspect active app context and paste transcribed text cleanly into your foreground application.</string>
 </dict>
 </plist>

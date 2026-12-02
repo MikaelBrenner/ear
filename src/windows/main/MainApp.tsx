@@ -14,6 +14,7 @@ import {
   getPipelineState,
   healthCheck,
   listenAudioDeviceChanged,
+  listenNavigate,
   listenPipelineState,
   listAudioDevices,
   requestPermission,
@@ -24,7 +25,9 @@ import { useAppStore, type NavSection } from "@/stores/appStore";
 import { HistoryApp } from "@/windows/main/HistoryApp";
 import { ModelsApp } from "@/windows/main/ModelsApp";
 import { ModesApp } from "@/windows/main/ModesApp";
+import { OnboardingApp } from "@/windows/main/OnboardingApp";
 import { ProvidersApp } from "@/windows/main/ProvidersApp";
+import { SettingsApp } from "@/windows/main/SettingsApp";
 import { VocabularyApp } from "@/windows/main/VocabularyApp";
 import type { AudioDeviceInfo, PermissionKind, PermissionsStatus, SoundCue } from "@/types/ipc";
 
@@ -102,6 +105,7 @@ export function MainApp() {
   useEffect(() => {
     document.body.classList.add("main-body");
     let unlisten: (() => void) | undefined;
+    let unlistenNav: (() => void) | undefined;
 
     void healthCheck().then(setHealth).catch(console.error);
     void getPipelineState().then(setPipeline).catch(console.error);
@@ -112,12 +116,28 @@ export function MainApp() {
     void listenPipelineState(setPipeline).then((fn) => {
       unlisten = fn;
     });
+    void listenNavigate((section) => {
+      if (
+        section === "home" ||
+        section === "modes" ||
+        section === "models" ||
+        section === "providers" ||
+        section === "vocabulary" ||
+        section === "history" ||
+        section === "settings"
+      ) {
+        setActiveSection(section);
+      }
+    }).then((fn) => {
+      unlistenNav = fn;
+    });
 
     return () => {
       document.body.classList.remove("main-body");
       unlisten?.();
+      unlistenNav?.();
     };
-  }, [setHealth, setPipeline, loadStorage]);
+  }, [setHealth, setPipeline, loadStorage, setActiveSection]);
 
   useEffect(() => {
     let mounted = true;
@@ -231,14 +251,10 @@ export function MainApp() {
                 "Manage custom STT/LLM vocabulary spellings and deterministic post-processing replacements."
               ) : activeSection === "history" ? (
                 "Search dictation transcripts, inspect Raw vs Final diffs, replay audio, reprocess entries, and review BYOK spend."
+              ) : activeSection === "settings" ? (
+                "Configure global hotkeys, microphone cues, HUD preferences, startup behavior, and portable backups."
               ) : (
-                <>
-                  Scaffold ready — implementation tracked in{" "}
-                  <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-300">
-                    tracker/ROADMAP.json
-                  </code>{" "}
-                  ({currentNav.wave}).
-                </>
+                "Local-first & BYOK desktop voice dictation across all your apps."
               )}
             </p>
           </div>
@@ -258,8 +274,49 @@ export function MainApp() {
           <VocabularyApp />
         ) : activeSection === "history" ? (
           <HistoryApp />
+        ) : activeSection === "settings" ? (
+          <SettingsApp />
         ) : (
-        <section className="grid max-w-3xl gap-4 sm:grid-cols-2">
+        <div className="space-y-6" data-testid="home-view">
+          {settings && !settings.onboardingCompleted && (
+            <OnboardingApp onDone={() => void loadStorage()} />
+          )}
+          <section className="grid max-w-4xl gap-4 sm:grid-cols-2">
+            <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-medium text-zinc-200">Quick Status &amp; Active Hotkeys</h2>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Record:{" "}
+                    <code className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-200">
+                      {settings?.hotkeys.recordKey ?? "Alt+Space"}
+                    </code>{" "}
+                    ({settings?.hotkeys.triggerMode ?? "hybrid"}) · Cancel:{" "}
+                    <code className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-200">
+                      {settings?.hotkeys.cancelKey ?? "Escape"}
+                    </code>{" "}
+                    · Cycle Mode:{" "}
+                    <code className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-200">
+                      {settings?.hotkeys.cycleModeKey ?? "Alt+M"}
+                    </code>
+                  </p>
+                </div>
+                {settings?.onboardingCompleted && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void useAppStore
+                        .getState()
+                        .updateSettings({ ...settings, onboardingCompleted: false })
+                    }
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200 hover:border-indigo-400"
+                    data-testid="home-open-onboarding-btn"
+                  >
+                    Open Setup Wizard
+                  </button>
+                )}
+              </div>
+            </div>
           <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">
             <h2 className="text-sm font-medium text-zinc-200">Stage 1 · Speech-to-Text</h2>
             <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
@@ -452,6 +509,7 @@ export function MainApp() {
             {hudPreviewError && <p className="mt-3 text-xs text-rose-400">{hudPreviewError}</p>}
           </div>
         </section>
+        </div>
         )}
       </main>
     </div>
