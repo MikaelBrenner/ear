@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-02T00:38:30-03:00",
+  "updatedAt": "2026-12-02T00:50:15-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W6",
+  "nextWaveId": "W7",
   "waves": [
     {
       "id": "W0",
@@ -368,7 +368,9 @@
     {
       "id": "W6",
       "name": "Modes Studio, App Auto-Activation & Vocabulary/Replacements UI",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-02T00:50:15-03:00",
+      "commit": "408302f527306a700ba4552ae7cb290b91114c11",
       "dependsOn": ["W4"],
       "planFile": "tracker/waves/wave-06.md",
       "goal": "Build the complete customization studio for Modes (built-in + custom + JSON import/export), App Auto-Activation rules, Custom Vocabulary, and Deterministic Text Replacements.",
@@ -383,7 +385,7 @@
           "id": "W6-T1",
           "title": "Build Modes Studio UI (list, create, edit, duplicate, delete, JSON import/export)",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Users can configure Voice Model, language/translate, LLM Model or None, system prompt, context toggles (Active App / Selected Text), and email tone"
           ]
@@ -392,7 +394,7 @@
           "id": "W6-T2",
           "title": "Wire App-Based Auto-Activation rules into PipelineOrchestrator and build rule picker UI",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Running-app picker lists foreground/open apps with process name / bundle ID",
             "Recording automatically selects matching Mode when active app matches an activation rule"
@@ -402,7 +404,7 @@
           "id": "W6-T3",
           "title": "Build Custom Vocabulary & Text Replacements UI with live regex tester and CSV/JSON import/export",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Users can add/edit/reorder vocabulary terms and replacement rules, test input strings live, and import/export CSV/JSON"
           ]
