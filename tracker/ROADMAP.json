@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-02T00:50:15-03:00",
+  "updatedAt": "2026-12-02T01:03:10-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W7",
+  "nextWaveId": "W8",
   "waves": [
     {
       "id": "W0",
@@ -414,7 +414,9 @@
     {
       "id": "W7",
       "name": "History Explorer, Audio Playback, Reprocessing & BYOK Telemetry",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-02T01:03:10-03:00",
+      "commit": "78d9bccfe302261275c010eea9100c5a1869c096",
       "dependsOn": ["W5", "W6"],
       "planFile": "tracker/waves/wave-07.md",
       "goal": "Deliver searchable dictation history, audio replay, Raw vs Final inspection, one-click reprocessing through any model/mode, BYOK usage/cost metrics, and retention/privacy controls.",
@@ -429,7 +431,7 @@
           "id": "W7-T1",
           "title": "Implement backend reprocess_dictation pipeline & audio streaming/playback IPC",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Reprocessing can re-run STT+LLM or LLM-only on any saved WAV and updates SQLite + FTS5 cleanly",
             "Unit tests verify failed-record recovery via reprocess"
@@ -439,7 +441,7 @@
           "id": "W7-T2",
           "title": "Build History Explorer UI (FTS5 search, filters, Raw vs Processed diff, audio playback, Reprocess drawer)",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Instant search, mode/status filters, inline audio player, copy raw/final buttons, and Reprocess modal work smoothly"
           ]
@@ -448,7 +450,7 @@
           "id": "W7-T3",
           "title": "Build BYOK Latency/Token/Cost dashboard & Retention/Privacy controls",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Displays total dictations, avg STT/LLM latency, total tokens, estimated API spend",
             "Supports auto-purge retention policy, Don't save audio files toggle, and manual audio/history purge"

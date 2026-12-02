@@ -4,10 +4,10 @@
 > Canonical machine-readable tracker: `tracker/ROADMAP.json` (verify with `bun run tracker:check`).
 
 ## Current Status
-- **Phase:** Update State (Ready for W7)
-- **Active Wave:** None (`W6` completed)
-- **Next Wave:** `W7` — History Explorer, Audio Playback, Reprocessing & BYOK Telemetry
-- **Completed Waves:** Setup / Architecture / Repo Scaffold; `W0` (`dc02ddb`); `W1` (`cad5ade`); `W2` (`2125794`); `W3` (`67a427b`); `W4` (`fe51f1f`); `W5` (`400e255`); `W6` (`408302f`)
+- **Phase:** Update State (Ready for W8)
+- **Active Wave:** None (`W7` completed)
+- **Next Wave:** `W8` — Onboarding, Settings Polish, Packaging & Final v1 QA
+- **Completed Waves:** Setup / Architecture / Repo Scaffold; `W0` (`dc02ddb`); `W1` (`cad5ade`); `W2` (`2125794`); `W3` (`67a427b`); `W4` (`fe51f1f`); `W5` (`400e255`); `W6` (`408302f`); `W7` (`78d9bcc`)
 - **Last Updated:** 2026-12-02
 
 ## Wave Progress Summary
@@ -20,7 +20,7 @@
 | `W4` | Cloud BYOK Providers, Post-Processing & Core Dictation Pipeline | `done` (`fe51f1f`) | [wave-04.md](./waves/wave-04.md) |
 | `W5` | Local Model Manager & Embedded Inference (Whisper + Parakeet) | `done` (`400e255`) | [wave-05.md](./waves/wave-05.md) |
 | `W6` | Modes Studio, App Auto-Activation & Vocabulary/Replacements UI | `done` (`408302f`) | [wave-06.md](./waves/wave-06.md) |
-| `W7` | History Explorer, Audio Playback, Reprocessing & BYOK Telemetry | `pending` | `tracker/waves/wave-07.md` |
+| `W7` | History Explorer, Audio Playback, Reprocessing & BYOK Telemetry | `done` (`78d9bcc`) | [wave-07.md](./waves/wave-07.md) |
 | `W8` | Onboarding, Settings Polish, Packaging & Final v1 QA | `pending` | `tracker/waves/wave-08.md` |
 
 ## Host Environment Snapshot (Windows)
@@ -36,7 +36,6 @@
 
 ## Handoff Notes for the Implementation Coordinator
 1. Follow `AGENTS.md` strictly (`<see state → plan next wave → implement wave → update state>`).
-2. Next up is **`W7`** (History Explorer, Audio Playback, Reprocessing & BYOK Telemetry): plan `tracker/waves/wave-07.md` first using `tracker/waves/TEMPLATE.md`, then set `W7` `in_progress`.
-3. Backend (`W7-T1`): implement `DictationExecutor::reprocess` (STT+LLM from saved WAV when `overrideVoiceModel` differs or `rawTranscript` is empty; LLM-only/replacements from stored `rawTranscript` otherwise, without re-pasting), expose `commands/history.rs` (`query_history`, `get_dictation`, `reprocess_dictation`, `delete_dictation`, `clear_history`, `get_usage_summary`, `read_audio_base64`, `purge_audio_files_only`, `run_retention_purge`), and enforce `settings.retention` at startup & post-dictation.
-4. Frontend (`W7-T2`, `W7-T3`): add typed wrappers + browser mocks in `src/types/ipc.ts` & `src/lib/tauri.ts`, build `src/windows/main/HistoryApp.tsx` (FTS5 search, filters, pagination, Raw vs Final diff, inline audio playback, Copy, Reprocess modal, Usage summary cards, Retention/Privacy controls), and wire into `MainApp.tsx`.
-5. Run all Rust, TypeScript/Vite, browser smoke, and tracker gates before committing `W7`.
+2. Next and final wave is **`W8`** (Onboarding, Settings Polish, Packaging & Final v1 QA): inspect `src-tauri/tauri.conf.json`, `src-tauri/icons/`, `src-tauri/capabilities/`, `platform/{windows,macos}.rs`, plan `tracker/waves/wave-08.md`, then set `W8` `in_progress`.
+3. Deliver `W8-T1` (First-Run Onboarding Wizard: permissions, mic check, hotkey config, quick local model or BYOK setup, live test dictation box, persisted `onboardingCompleted`), `W8-T2` (`SettingsApp.tsx` with hotkey recorder, sound cues, HUD preferences, clipboard delay, idle unload, Launch at Login OS toggle, portable Data Dir export/backup — applied live cleanly on `update_settings`), and `W8-T3` (Windows NSIS/MSI + macOS DMG/Info.plist/entitlements/icons + tray polish + full v1 PRD checklist & QA).
+4. Run all verification gates including `--features local-all`, browser smoke (`Onboarding` + `Settings`), and native `ear.exe` smoke (cleaning `%APPDATA%\Ear` afterward) before committing `W8`.
