@@ -21,6 +21,7 @@ import {
   toggleHudPreview,
 } from "@/lib/tauri";
 import { useAppStore, type NavSection } from "@/stores/appStore";
+import { ModelsApp } from "@/windows/main/ModelsApp";
 import { ProvidersApp } from "@/windows/main/ProvidersApp";
 import type { AudioDeviceInfo, PermissionKind, PermissionsStatus, SoundCue } from "@/types/ipc";
 
@@ -219,6 +220,8 @@ export function MainApp() {
             <p className="mt-1 text-sm text-zinc-400">
               {activeSection === "providers" ? (
                 "Manage cloud BYOK credentials, local Ollama servers, and custom OpenAI-compatible endpoints."
+              ) : activeSection === "models" ? (
+                "Download verified Whisper & NVIDIA Parakeet models for 100% offline local dictation."
               ) : (
                 <>
                   Scaffold ready — implementation tracked in{" "}
@@ -238,6 +241,8 @@ export function MainApp() {
 
         {activeSection === "providers" ? (
           <ProvidersApp />
+        ) : activeSection === "models" ? (
+          <ModelsApp />
         ) : (
         <section className="grid max-w-3xl gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">

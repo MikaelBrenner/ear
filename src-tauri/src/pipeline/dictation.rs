@@ -11,9 +11,10 @@ use crate::{
     },
     error::EarError,
     llm::LlmRequest,
+    models::ModelManager,
     platform::{PasteService, SecretStore},
     postprocess::{apply_replacements, compose_prompt, PricingCatalog, PromptContext},
-    providers::{llm_provider, stt_provider},
+    providers::{llm_provider, resolve_stt_provider},
     storage::{ConfigStore, HistoryStore},
     stt::SttRequest,
 };
@@ -61,6 +62,7 @@ pub struct DictationExecutor {
     config: Arc<dyn ConfigStore>,
     secrets: Arc<dyn SecretStore>,
     paste: Arc<dyn PasteService>,
+    models: Option<Arc<ModelManager>>,
 }
 
 impl DictationExecutor {
@@ -77,7 +79,13 @@ impl DictationExecutor {
             config,
             secrets,
             paste,
+            models: None,
         }
+    }
+
+    pub fn with_models(mut self, models: Arc<ModelManager>) -> Self {
+        self.models = Some(models);
+        self
     }
 
     /// Execute one captured clip. Every return includes a record suitable for
@@ -149,23 +157,12 @@ impl DictationExecutor {
             Ok(providers) => providers,
             Err(error) => return self.fail(record, error, started),
         };
-        let stt_config = match providers
-            .iter()
-            .find(|provider| provider.id == dictation.mode.voice_model.provider_id)
-        {
-            Some(config) => config,
-            None => {
-                return self.fail(
-                    record,
-                    EarError::Config(format!(
-                        "STT provider '{}' is not configured",
-                        dictation.mode.voice_model.provider_id
-                    )),
-                    started,
-                )
-            }
-        };
-        let stt = match stt_provider(stt_config, self.secrets.as_ref()) {
+        let stt = match resolve_stt_provider(
+            &dictation.mode.voice_model,
+            &providers,
+            self.secrets.as_ref(),
+            self.models.clone(),
+        ) {
             Ok(provider) => provider,
             Err(error) => return self.fail(record, error, started),
         };
@@ -658,5 +655,115 @@ mod tests {
             .expect("error")
             .contains("paste rejected"));
         assert!(std::path::Path::new(&record.audio_path.expect("audio")).exists());
+    }
+
+    #[tokio::test]
+    async fn local_offline_whisper_dictation_works_without_providers_json_and_costs_zero() {
+        struct LocalMockLoader;
+        struct LocalMockEngine;
+        impl crate::models::manager::LoadedSpeechEngine for LocalMockEngine {
+            fn transcribe(
+                &mut self,
+                _samples: &[f32],
+                params: &crate::models::LocalTranscribeParams,
+            ) -> EarResult<String> {
+                assert!(params.vocabulary_hints.contains(&"Ear".to_string()));
+                Ok("offline Ear transcript".to_string())
+            }
+        }
+        impl crate::models::manager::ModelEngineLoader for LocalMockLoader {
+            fn is_engine_compiled(&self, _engine: crate::domain::LocalModelEngine) -> bool {
+                true
+            }
+            fn accelerator_label(&self, _engine: crate::domain::LocalModelEngine) -> String {
+                "MockCPU".to_string()
+            }
+            fn load(
+                &self,
+                _spec: &crate::models::catalog::LocalModelSpec,
+                _path: &std::path::Path,
+            ) -> EarResult<Box<dyn crate::models::manager::LoadedSpeechEngine>> {
+                Ok(Box::new(LocalMockEngine))
+            }
+        }
+
+        let directory = tempfile::tempdir().expect("tempdir");
+        let config = Arc::new(JsonConfigStore::new(directory.path()).expect("config"));
+        config
+            .save_vocabulary(&[crate::domain::VocabularyEntry {
+                id: "ear".to_string(),
+                term: "Ear".to_string(),
+                note: None,
+            }])
+            .expect("vocabulary");
+        let models_dir = directory.path().join("models");
+        let spec = crate::models::catalog::LocalModelSpec {
+            id: "whisper-tiny".to_string(),
+            display_name: "Whisper Tiny".to_string(),
+            engine: crate::domain::LocalModelEngine::Whisper,
+            quantization: "F16".to_string(),
+            disk_size_mb: 75,
+            estimated_ram_mb: 250,
+            languages: "100+ languages".to_string(),
+            artifacts: vec![crate::models::catalog::ModelArtifact {
+                relative_path: "ggml-tiny.bin".to_string(),
+                url: "http://127.0.0.1/ggml-tiny.bin".to_string(),
+                size_bytes: 5,
+                sha256: String::new(),
+            }],
+        };
+        let weight_path =
+            crate::models::catalog::artifact_target_path(&models_dir, &spec, &spec.artifacts[0])
+                .expect("weight path");
+        std::fs::create_dir_all(weight_path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&weight_path, b"12345").expect("write mock weight");
+
+        let models = Arc::new(ModelManager::new_with_loader(
+            config.clone(),
+            models_dir,
+            vec![spec],
+            Arc::new(LocalMockLoader),
+        ));
+        let paste = Arc::new(MockPaste::default());
+        let executor = DictationExecutor::new(
+            directory.path().to_path_buf(),
+            Arc::new(
+                SqliteHistoryStore::open(directory.path().join("history.sqlite")).expect("history"),
+            ),
+            config,
+            Arc::new(MockSecrets::default()),
+            paste.clone(),
+        )
+        .with_models(models);
+
+        let mut raw_mode = starter_modes()
+            .into_iter()
+            .find(|mode| mode.id == "raw-voice")
+            .expect("raw-voice");
+        raw_mode.voice_model.model_id = "whisper-tiny".to_string();
+
+        let record = executor
+            .execute(
+                ActiveDictation::new(raw_mode, None, None),
+                AudioClip::new(vec![0.1; 1_600]),
+            )
+            .await;
+
+        assert_eq!(
+            record.status,
+            DictationStatus::Completed,
+            "local dictation failed: {:?}",
+            record.error_message
+        );
+        assert_eq!(
+            record.raw_transcript.as_deref(),
+            Some("offline Ear transcript")
+        );
+        assert_eq!(record.final_text.as_deref(), Some("offline Ear transcript"));
+        assert_eq!(record.metrics.estimated_cost_usd, Some(0.0));
+        assert_eq!(
+            paste.values.lock().expect("paste").as_slice(),
+            &["offline Ear transcript"]
+        );
     }
 }

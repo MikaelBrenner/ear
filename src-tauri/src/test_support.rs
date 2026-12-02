@@ -14,7 +14,9 @@ use std::{
 pub struct MockResponse {
     pub status: u16,
     pub content_type: String,
-    pub body: String,
+    pub body: Vec<u8>,
+    pub headers: Vec<(String, String)>,
+    pub chunk_delay: Option<(usize, Duration)>,
 }
 
 impl MockResponse {
@@ -22,8 +24,30 @@ impl MockResponse {
         Self {
             status,
             content_type: "application/json".to_string(),
-            body: body.into(),
+            body: body.into().into_bytes(),
+            headers: Vec::new(),
+            chunk_delay: None,
         }
+    }
+
+    pub fn bytes(status: u16, body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            status,
+            content_type: "application/octet-stream".to_string(),
+            body: body.into(),
+            headers: Vec::new(),
+            chunk_delay: None,
+        }
+    }
+
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    pub fn with_chunk_delay(mut self, chunk_size: usize, delay: Duration) -> Self {
+        self.chunk_delay = Some((chunk_size.max(1), delay));
+        self
     }
 }
 
@@ -176,19 +200,35 @@ fn handle_connection(
         .expect("response queue")
         .pop_front()
         .unwrap_or_else(|| MockResponse::json(500, "{}"));
-    let reason = if response.status == 200 {
-        "OK"
-    } else {
-        "ERROR"
+    let reason = match response.status {
+        200 => "OK",
+        206 => "Partial Content",
+        416 => "Range Not Satisfiable",
+        _ => "ERROR",
     };
-    let output = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+    let mut header_block = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
         response.status,
         reason,
         response.content_type,
         response.body.len(),
-        response.body
     );
-    let _ = stream.write_all(output.as_bytes());
+    for (name, value) in &response.headers {
+        header_block.push_str(&format!("{name}: {value}\r\n"));
+    }
+    header_block.push_str("\r\n");
+    if stream.write_all(header_block.as_bytes()).is_err() {
+        return;
+    }
+    if let Some((chunk_size, delay)) = response.chunk_delay {
+        for chunk in response.body.chunks(chunk_size) {
+            if stream.write_all(chunk).is_err() || stream.flush().is_err() {
+                return;
+            }
+            thread::sleep(delay);
+        }
+    } else if stream.write_all(&response.body).is_err() {
+        return;
+    }
     let _ = stream.flush();
 }

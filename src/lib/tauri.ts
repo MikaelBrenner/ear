@@ -7,8 +7,10 @@ import type {
   AudioLevelEvent,
   DictationRecord,
   HealthCheckResponse,
+  LocalModelInfo,
   Mode,
   ModeContextSettings,
+  ModelDownloadProgress,
   PermissionKind,
   PermissionsStatus,
   PipelineStateEvent,
@@ -89,6 +91,7 @@ const mockStorage: {
     modelIdleUnloadMinutes: 10,
     launchAtLogin: false,
     dataDir: null,
+    modelsDir: null,
     hotkeys: {
       recordKey: "Alt+Space",
       cancelKey: "Escape",
@@ -142,6 +145,115 @@ const mockStorage: {
   replacements: [],
   providerKeys: new Set<string>(),
 };
+
+const mockLocalModels: LocalModelInfo[] = [
+  {
+    id: "whisper-tiny",
+    displayName: "Whisper Tiny",
+    engine: "whisper",
+    quantization: "F16",
+    diskSizeMb: 75,
+    estimatedRamMb: 250,
+    languages: "100+ languages",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+  {
+    id: "whisper-base",
+    displayName: "Whisper Base",
+    engine: "whisper",
+    quantization: "F16",
+    diskSizeMb: 142,
+    estimatedRamMb: 350,
+    languages: "100+ languages",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+  {
+    id: "whisper-small",
+    displayName: "Whisper Small (Q5)",
+    engine: "whisper",
+    quantization: "Q5_1",
+    diskSizeMb: 190,
+    estimatedRamMb: 650,
+    languages: "100+ languages",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+  {
+    id: "whisper-medium",
+    displayName: "Whisper Medium (Q5)",
+    engine: "whisper",
+    quantization: "Q5_0",
+    diskSizeMb: 539,
+    estimatedRamMb: 1400,
+    languages: "100+ languages",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+  {
+    id: "whisper-large-v3-turbo-q5",
+    displayName: "Whisper Large v3 Turbo (Q5)",
+    engine: "whisper",
+    quantization: "Q5_0",
+    diskSizeMb: 574,
+    estimatedRamMb: 1500,
+    languages: "100+ languages",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+  {
+    id: "whisper-large-v3-turbo-q8",
+    displayName: "Whisper Large v3 Turbo (Q8)",
+    engine: "whisper",
+    quantization: "Q8_0",
+    diskSizeMb: 874,
+    estimatedRamMb: 2000,
+    languages: "100+ languages",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+  {
+    id: "parakeet-tdt-0.6b-v2-int8",
+    displayName: "NVIDIA Parakeet TDT v2 (Int8)",
+    engine: "parakeet",
+    quantization: "Int8 ONNX",
+    diskSizeMb: 661,
+    estimatedRamMb: 1100,
+    languages: "English",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+  {
+    id: "parakeet-tdt-0.6b-v3-int8",
+    displayName: "NVIDIA Parakeet TDT v3 (Int8)",
+    engine: "parakeet",
+    quantization: "Int8 ONNX",
+    diskSizeMb: 671,
+    estimatedRamMb: 1200,
+    languages: "25 European languages",
+    downloaded: false,
+    loaded: false,
+    accelerator: "Browser Mock",
+  },
+];
+
+const mockDownloadTimers = new Map<string, number>();
+const mockDownloadBytes = new Map<string, number>();
+const mockDownloadListeners = new Set<(event: ModelDownloadProgress) => void>();
+
+function emitMockModelDownload(progress: ModelDownloadProgress) {
+  for (const listener of mockDownloadListeners) {
+    listener(copy(progress));
+  }
+}
 
 export async function healthCheck(): Promise<HealthCheckResponse> {
   if (!isTauriRuntime()) {
@@ -490,6 +602,121 @@ export async function listenAudioDeviceChanged(
   return listen<AudioDeviceChangedEvent>("ear://audio-device-changed", (e) =>
     handler(e.payload),
   );
+}
+
+export async function listLocalModels(): Promise<LocalModelInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<LocalModelInfo[]>("list_local_models");
+  }
+  return copy(mockLocalModels);
+}
+
+export async function downloadLocalModel(modelId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("download_local_model", { modelId });
+  }
+  const model = mockLocalModels.find((item) => item.id === modelId);
+  if (!model) {
+    throw new Error(`unknown local model '${modelId}'`);
+  }
+  if (mockDownloadTimers.has(modelId)) {
+    throw new Error(`model '${modelId}' is already downloading`);
+  }
+  const totalBytes = model.diskSizeMb * 1_000_000;
+  let currentBytes = mockDownloadBytes.get(modelId) ?? 0;
+  emitMockModelDownload({
+    modelId,
+    downloadedBytes: currentBytes,
+    totalBytes,
+    status: "downloading",
+  });
+  const timer = window.setInterval(() => {
+    currentBytes = Math.min(totalBytes, currentBytes + Math.ceil(totalBytes / 4));
+    mockDownloadBytes.set(modelId, currentBytes);
+    if (currentBytes < totalBytes) {
+      emitMockModelDownload({
+        modelId,
+        downloadedBytes: currentBytes,
+        totalBytes,
+        status: "downloading",
+      });
+      return;
+    }
+    window.clearInterval(timer);
+    mockDownloadTimers.delete(modelId);
+    mockDownloadBytes.delete(modelId);
+    emitMockModelDownload({
+      modelId,
+      downloadedBytes: totalBytes,
+      totalBytes,
+      status: "verifying",
+    });
+    model.downloaded = true;
+    emitMockModelDownload({
+      modelId,
+      downloadedBytes: totalBytes,
+      totalBytes,
+      status: "completed",
+    });
+  }, 110);
+  mockDownloadTimers.set(modelId, timer);
+}
+
+export async function cancelModelDownload(modelId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("cancel_model_download", { modelId });
+  }
+  const timer = mockDownloadTimers.get(modelId);
+  if (timer !== undefined) {
+    window.clearInterval(timer);
+    mockDownloadTimers.delete(modelId);
+  }
+  const model = mockLocalModels.find((item) => item.id === modelId);
+  emitMockModelDownload({
+    modelId,
+    downloadedBytes: mockDownloadBytes.get(modelId) ?? 0,
+    totalBytes: model ? model.diskSizeMb * 1_000_000 : null,
+    status: "cancelled",
+  });
+}
+
+export async function deleteLocalModel(modelId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("delete_local_model", { modelId });
+  }
+  await cancelModelDownload(modelId);
+  mockDownloadBytes.delete(modelId);
+  const model = mockLocalModels.find((item) => item.id === modelId);
+  if (model) {
+    model.downloaded = false;
+    model.loaded = false;
+  }
+}
+
+export async function unloadLoadedModels(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("unload_loaded_models");
+  }
+  let unloaded = false;
+  for (const model of mockLocalModels) {
+    if (model.loaded) {
+      model.loaded = false;
+      unloaded = true;
+    }
+  }
+  return unloaded;
+}
+
+export async function listenModelDownload(
+  handler: (event: ModelDownloadProgress) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    mockDownloadListeners.add(handler);
+    return () => {
+      mockDownloadListeners.delete(handler);
+    };
+  }
+  return listen<ModelDownloadProgress>("ear://model-download", (e) => handler(e.payload));
 }
 
 export async function listenDictationComplete(

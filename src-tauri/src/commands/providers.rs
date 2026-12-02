@@ -6,7 +6,7 @@ use crate::{
     domain::{ProviderCapability, ProviderConnectionResult, ProviderKind},
     error::{EarError, EarResult},
     llm::OllamaLlmProvider,
-    providers::{llm_provider, stt_provider},
+    providers::{llm_provider, stt_provider_with_models},
     AppState,
 };
 
@@ -18,6 +18,7 @@ pub async fn test_provider_connection(
     let started = Instant::now();
     let config = state.config.clone();
     let secrets = state.secrets.clone();
+    let models = state.models.clone();
     let lookup_id = provider_id.clone();
     let result = async move {
         let providers = config.list_providers()?;
@@ -31,7 +32,7 @@ pub async fn test_provider_connection(
                 .test_connection(&model_id)
                 .await
         } else {
-            stt_provider(provider, secrets.as_ref())?
+            stt_provider_with_models(provider, secrets.as_ref(), Some(models))?
                 .test_connection(&model_id)
                 .await
         }
@@ -79,11 +80,10 @@ fn connection_model(config: &crate::domain::ProviderConfig) -> EarResult<String>
         ProviderKind::Anthropic => Ok("claude-haiku-4-5".to_string()),
         ProviderKind::Gemini => Ok("gemini-2.5-flash".to_string()),
         ProviderKind::Ollama => Ok("llama3.2:3b".to_string()),
+        ProviderKind::LocalWhisper => Ok("whisper-large-v3-turbo-q5".to_string()),
+        ProviderKind::LocalParakeet => Ok("parakeet-tdt-0.6b-v2-int8".to_string()),
         ProviderKind::OpenaiCompat => Err(EarError::Config(
             "a default model is required for a custom provider".to_string(),
-        )),
-        _ => Err(EarError::Config(
-            "connection testing is not available for this provider".to_string(),
         )),
     }
 }

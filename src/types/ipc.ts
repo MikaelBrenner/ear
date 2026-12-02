@@ -205,6 +205,7 @@ export interface AppSettings {
   modelIdleUnloadMinutes: number;
   launchAtLogin: boolean;
   dataDir: string | null;
+  modelsDir: string | null;
   hotkeys: HotkeyConfig;
   hud: HudConfig;
   retention: RetentionConfig;
@@ -258,14 +259,25 @@ export interface AudioDeviceChangedEvent {
   availableDevices: AudioDeviceInfo[];
 }
 
+export type LocalModelEngine = "whisper" | "parakeet";
+
 export interface LocalModelInfo {
   id: string;
   displayName: string;
-  engine: "whisper" | "parakeet";
+  engine: LocalModelEngine;
   quantization: string;
   diskSizeMb: number;
   estimatedRamMb: number;
   languages: string;
   downloaded: boolean;
   loaded: boolean;
+  accelerator?: string;
+}
+
+export interface ModelDownloadProgress {
+  modelId: string;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  status: string;
+  error?: string;
 }

@@ -21,23 +21,26 @@ chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.15"
 crossbeam-channel = "0.5"
 directories = "6"
+futures-util = "0.3"
 hound = "3.5"
 keyring = "3"
 ringbuf = "0.4"
 rodio = "0.20"
 rubato = "0.16"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "stream"] }
 # The bundled SQLite build includes FTS5; rusqlite has no separate `fts5` feature.
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+transcribe-rs = { version = "0.3", optional = true }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -71,10 +74,10 @@ tauri-nspanel = "2.1.1"
 
 [features]
 default = []
-local-whisper = []
-local-parakeet = []
+local-whisper = ["dep:transcribe-rs", "transcribe-rs/whisper-cpp"]
+local-parakeet = ["dep:transcribe-rs", "transcribe-rs/onnx"]
 local-all = ["local-whisper", "local-parakeet"]
-gpu-vulkan = ["local-whisper"]
-gpu-metal = ["local-whisper"]
-gpu-directml = ["local-parakeet"]
-gpu-coreml = ["local-parakeet"]
+gpu-vulkan = ["local-whisper", "transcribe-rs?/whisper-vulkan"]
+gpu-metal = ["local-whisper", "transcribe-rs?/whisper-metal"]
+gpu-directml = ["local-parakeet", "transcribe-rs?/ort-directml"]
+gpu-coreml = ["local-parakeet", "transcribe-rs?/ort-coreml"]

@@ -17,6 +17,7 @@ pub mod test_support;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use audio::{
@@ -26,6 +27,7 @@ use audio::{
 use commands::{audio::TauriAudioEventSink, dictation::TauriHotkeyActionSink};
 use domain::DictationRecord;
 use error::EarResult;
+use models::ModelManager;
 use pipeline::PipelineOrchestrator;
 use platform::{
     overlay::NativeOverlayController, ContextReader, HotkeyManager, KeyringSecretStore,
@@ -57,6 +59,7 @@ pub struct AppState {
     pub context: Arc<dyn ContextReader>,
     pub paste: Arc<dyn PasteService>,
     pub permissions: Arc<dyn PermissionChecker>,
+    pub models: Arc<ModelManager>,
     pub data_dir: PathBuf,
     pub last_transcript: Arc<Mutex<Option<DictationRecord>>>,
 }
@@ -71,10 +74,15 @@ impl AppState {
         audio_events: SharedAudioEventSink,
     ) -> EarResult<Self> {
         let data_dir = data_dir.as_ref();
+        let config: Arc<dyn ConfigStore> = Arc::new(JsonConfigStore::new(data_dir.to_path_buf())?);
+        let models = Arc::new(ModelManager::new(
+            Arc::clone(&config),
+            data_dir.join("models"),
+        ));
         Ok(Self {
             pipeline: Arc::new(RwLock::new(PipelineOrchestrator::new())),
             history: Arc::new(SqliteHistoryStore::open(data_dir.join("history.sqlite"))?),
-            config: Arc::new(JsonConfigStore::new(data_dir.to_path_buf())?),
+            config,
             secrets: Arc::new(KeyringSecretStore::new()),
             audio: Arc::new(CpalAudioEngine::new(audio_events)),
             sound_cues: Arc::new(RodioCuePlayer::new()),
@@ -82,6 +90,7 @@ impl AppState {
             context: platform::native_context_reader(),
             paste: platform::native_paste_service(),
             permissions: platform::native_permission_checker(),
+            models,
             data_dir: data_dir.to_path_buf(),
             last_transcript: Arc::new(Mutex::new(None)),
         })
@@ -152,6 +161,7 @@ pub fn run() {
                     tracing::warn!(%error, "microphone pre-roll is not armed");
                 }
             }
+            app_state.models.start_idle_reaper(Duration::from_secs(15));
             app.manage(app_state);
 
             let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Ear", true, None::<&str>)?;
@@ -259,6 +269,11 @@ pub fn run() {
             commands::platform::request_permission,
             commands::providers::test_provider_connection,
             commands::providers::discover_ollama_models,
+            commands::models::list_local_models,
+            commands::models::download_local_model,
+            commands::models::cancel_model_download,
+            commands::models::delete_local_model,
+            commands::models::unload_loaded_models,
             commands::storage::get_settings,
             commands::storage::update_settings,
             commands::storage::list_modes,

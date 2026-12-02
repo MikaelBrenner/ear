@@ -347,6 +347,8 @@ pub struct AppSettings {
     pub model_idle_unload_minutes: u32,
     pub launch_at_login: bool,
     pub data_dir: Option<String>,
+    #[serde(default)]
+    pub models_dir: Option<String>,
     pub hotkeys: HotkeyConfig,
     pub hud: HudConfig,
     pub retention: RetentionConfig,
@@ -363,6 +365,7 @@ impl Default for AppSettings {
             model_idle_unload_minutes: 10,
             launch_at_login: false,
             data_dir: None,
+            models_dir: None,
             hotkeys: HotkeyConfig::default(),
             hud: HudConfig::default(),
             retention: RetentionConfig::default(),
@@ -446,4 +449,38 @@ pub struct AudioDeviceInfo {
 pub struct AudioDeviceChangedEvent {
     pub active_device: String,
     pub available_devices: Vec<AudioDeviceInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LocalModelEngine {
+    Whisper,
+    Parakeet,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelInfo {
+    pub id: String,
+    pub display_name: String,
+    pub engine: LocalModelEngine,
+    pub quantization: String,
+    pub disk_size_mb: u64,
+    pub estimated_ram_mb: u64,
+    pub languages: String,
+    pub downloaded: bool,
+    pub loaded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accelerator: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDownloadProgress {
+    pub model_id: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }

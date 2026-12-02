@@ -1,9 +1,13 @@
 mod gemini;
+mod local_parakeet;
+mod local_whisper;
 mod openai;
 
 use async_trait::async_trait;
 
 pub use self::gemini::GeminiSttProvider;
+pub use self::local_parakeet::LocalParakeetProvider;
+pub use self::local_whisper::LocalWhisperProvider;
 pub use self::openai::OpenAiSttProvider;
 use crate::audio::AudioClip;
 use crate::error::{EarError, EarResult};

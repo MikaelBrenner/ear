@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod dictation;
+pub mod models;
 pub mod platform;
 pub mod providers;
 pub mod storage;
@@ -9,6 +10,7 @@ use tauri::{AppHandle, State};
 use crate::domain::{HealthCheckResponse, PipelineStateEvent};
 use crate::AppState;
 
+#[allow(clippy::vec_init_then_push)]
 fn collect_enabled_features() -> Vec<String> {
     #[allow(unused_mut)]
     let mut features = Vec::new();

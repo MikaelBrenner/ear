@@ -1,18 +1,30 @@
 use std::sync::Arc;
 
 use crate::{
-    domain::{ProviderCapability, ProviderConfig, ProviderKind},
+    domain::{ProviderCapability, ProviderConfig, ProviderKind, SttProviderKind, VoiceModelRef},
     error::{EarError, EarResult},
     llm::{
         AnthropicLlmProvider, GeminiLlmProvider, LlmProvider, OllamaLlmProvider, OpenAiLlmProvider,
     },
+    models::ModelManager,
     platform::SecretStore,
-    stt::{GeminiSttProvider, OpenAiSttProvider, SttProvider},
+    stt::{
+        GeminiSttProvider, LocalParakeetProvider, LocalWhisperProvider, OpenAiSttProvider,
+        SttProvider,
+    },
 };
 
 pub fn stt_provider(
     config: &ProviderConfig,
     secrets: &dyn SecretStore,
+) -> EarResult<Arc<dyn SttProvider>> {
+    stt_provider_with_models(config, secrets, None)
+}
+
+pub fn stt_provider_with_models(
+    config: &ProviderConfig,
+    secrets: &dyn SecretStore,
+    models: Option<Arc<ModelManager>>,
 ) -> EarResult<Arc<dyn SttProvider>> {
     require_capability(config, ProviderCapability::Stt)?;
     let api_key = provider_api_key(config, secrets)?;
@@ -37,15 +49,49 @@ pub fn stt_provider(
             required_base_url(config)?,
             api_key,
         )?)),
-        ProviderKind::LocalWhisper => Err(EarError::NotImplemented(
-            "local Whisper inference is implemented in Wave 5",
-        )),
-        ProviderKind::LocalParakeet => Err(EarError::NotImplemented(
-            "local Parakeet inference is implemented in Wave 5",
-        )),
+        ProviderKind::LocalWhisper => {
+            let models = models
+                .ok_or_else(|| EarError::Model("local model manager is unavailable".to_string()))?;
+            Ok(Arc::new(LocalWhisperProvider::new(models)))
+        }
+        ProviderKind::LocalParakeet => {
+            let models = models
+                .ok_or_else(|| EarError::Model("local model manager is unavailable".to_string()))?;
+            Ok(Arc::new(LocalParakeetProvider::new(models)))
+        }
         _ => Err(EarError::Config(format!(
             "provider '{}' does not support STT",
             config.id
+        ))),
+    }
+}
+
+pub fn resolve_stt_provider(
+    voice_model: &VoiceModelRef,
+    providers: &[ProviderConfig],
+    secrets: &dyn SecretStore,
+    models: Option<Arc<ModelManager>>,
+) -> EarResult<Arc<dyn SttProvider>> {
+    if let Some(config) = providers
+        .iter()
+        .find(|provider| provider.id == voice_model.provider_id)
+    {
+        return stt_provider_with_models(config, secrets, models);
+    }
+    match voice_model.provider_kind {
+        SttProviderKind::LocalWhisper => {
+            let models = models
+                .ok_or_else(|| EarError::Model("local model manager is unavailable".to_string()))?;
+            Ok(Arc::new(LocalWhisperProvider::new(models)))
+        }
+        SttProviderKind::LocalParakeet => {
+            let models = models
+                .ok_or_else(|| EarError::Model("local model manager is unavailable".to_string()))?;
+            Ok(Arc::new(LocalParakeetProvider::new(models)))
+        }
+        _ => Err(EarError::Config(format!(
+            "STT provider '{}' is not configured",
+            voice_model.provider_id
         ))),
     }
 }

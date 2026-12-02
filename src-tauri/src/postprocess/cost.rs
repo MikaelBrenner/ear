@@ -11,6 +11,9 @@ impl PricingCatalog {
     }
 
     pub fn stt_cost_usd(&self, model_id: &str, duration_ms: u64) -> Option<f64> {
+        if crate::models::catalog::find_catalog_entry(model_id).is_some() {
+            return Some(0.0);
+        }
         let per_minute = self
             .value
             .get("sttPerMinuteUsd")

@@ -136,7 +136,8 @@ pub async fn stop_recording_impl(app: &AppHandle) -> EarResult<PipelineStateEven
         state.config.clone(),
         state.secrets.clone(),
         state.paste.clone(),
-    );
+    )
+    .with_models(state.models.clone());
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         process_dictation(app, executor, dictation, clip).await;
