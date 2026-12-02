@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod dictation;
+pub mod history;
 pub mod models;
 pub mod platform;
 pub mod providers;

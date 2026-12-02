@@ -226,6 +226,15 @@ pub fn run() {
             if let Err(error) = hotkey_manager.start(&hotkey_config, hotkey_sink) {
                 tracing::warn!(%error, "global hotkeys are not active");
             }
+            if let Some(app_state) = app.try_state::<AppState>() {
+                if let Err(error) = commands::history::enforce_retention_for_stores(
+                    app_state.config.as_ref(),
+                    app_state.history.as_ref(),
+                    &app_state.data_dir,
+                ) {
+                    tracing::warn!(%error, "failed to enforce startup retention policy");
+                }
+            }
             if hud.is_visible()? {
                 hud.hide()?;
             }
@@ -292,6 +301,15 @@ pub fn run() {
             commands::storage::list_replacements,
             commands::storage::save_replacements,
             commands::storage::preview_replacements,
+            commands::history::query_history,
+            commands::history::get_dictation,
+            commands::history::reprocess_dictation,
+            commands::history::delete_dictation,
+            commands::history::clear_history,
+            commands::history::purge_audio_files_only,
+            commands::history::run_retention_purge,
+            commands::history::get_usage_summary,
+            commands::history::read_audio_base64,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ear application");

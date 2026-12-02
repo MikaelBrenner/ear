@@ -24,6 +24,17 @@ pub trait HistoryStore: Send + Sync {
     fn clear(&self) -> EarResult<u64>;
     fn usage_summary(&self) -> EarResult<UsageSummary>;
     fn purge_retention(&self, retention: &RetentionConfig, now: DateTime<Utc>) -> EarResult<u64>;
+    fn purge_retention_audio_paths(
+        &self,
+        retention: &RetentionConfig,
+        now: DateTime<Utc>,
+    ) -> EarResult<Vec<Option<String>>> {
+        let _ = (retention, now);
+        Ok(Vec::new())
+    }
+    fn clear_audio_paths(&self) -> EarResult<Vec<String>> {
+        Ok(Vec::new())
+    }
 }
 
 /// Portable JSON file-backed configuration contract.

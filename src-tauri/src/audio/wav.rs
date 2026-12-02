@@ -1,9 +1,81 @@
 use std::{fs, io::Cursor, path::Path};
 
-use super::{AudioClip, TARGET_SAMPLE_RATE};
+use super::{processing::StreamingResampler, AudioClip, TARGET_SAMPLE_RATE};
 use crate::error::{EarError, EarResult};
 
 impl AudioClip {
+    /// Load a WAV file from disk and normalize it to 16kHz mono float32 samples.
+    pub fn from_wav_file(path: impl AsRef<Path>) -> EarResult<Self> {
+        let path = path.as_ref();
+        let mut reader = hound::WavReader::open(path).map_err(|error| {
+            EarError::Audio(format!(
+                "failed to open WAV file {}: {error}",
+                path.display()
+            ))
+        })?;
+        let spec = reader.spec();
+        if spec.channels == 0 || spec.sample_rate == 0 {
+            return Err(EarError::Audio(format!(
+                "WAV file {} has invalid channel/sample-rate metadata",
+                path.display()
+            )));
+        }
+        let channels = usize::from(spec.channels);
+        let interleaved: Vec<f32> = match spec.sample_format {
+            hound::SampleFormat::Int => {
+                let bits = spec.bits_per_sample.clamp(1, 32);
+                let scale = (1_i64 << (bits - 1)) as f32;
+                reader
+                    .samples::<i32>()
+                    .map(|sample| {
+                        sample
+                            .map(|value| (value as f32 / scale).clamp(-1.0, 1.0))
+                            .map_err(|error| {
+                                EarError::Audio(format!(
+                                    "failed to decode PCM sample in {}: {error}",
+                                    path.display()
+                                ))
+                            })
+                    })
+                    .collect::<EarResult<Vec<_>>>()?
+            }
+            hound::SampleFormat::Float => reader
+                .samples::<f32>()
+                .map(|sample| {
+                    sample
+                        .map(|value| {
+                            if value.is_finite() {
+                                value.clamp(-1.0, 1.0)
+                            } else {
+                                0.0
+                            }
+                        })
+                        .map_err(|error| {
+                            EarError::Audio(format!(
+                                "failed to decode float sample in {}: {error}",
+                                path.display()
+                            ))
+                        })
+                })
+                .collect::<EarResult<Vec<_>>>()?,
+        };
+
+        let mut mono = Vec::with_capacity(interleaved.len() / channels + 1);
+        for frame in interleaved.chunks(channels) {
+            let sum: f32 = frame.iter().copied().sum();
+            mono.push((sum / frame.len() as f32).clamp(-1.0, 1.0));
+        }
+
+        if spec.sample_rate == TARGET_SAMPLE_RATE {
+            return Ok(Self::new(mono));
+        }
+
+        let mut resampler = StreamingResampler::new(spec.sample_rate)?;
+        let mut resampled = resampler.push(&mono)?;
+        resampled.extend(resampler.finish()?);
+        Ok(Self::new(resampled))
+    }
+
     /// Encode a RIFF/WAVE file containing 16kHz mono signed 16-bit PCM samples.
     pub fn to_wav_bytes(&self) -> EarResult<Vec<u8>> {
         if self.sample_rate != TARGET_SAMPLE_RATE {
@@ -96,9 +168,15 @@ mod tests {
         let clip = AudioClip::new(vec![0.25; TARGET_SAMPLE_RATE as usize / 10]);
         clip.write_wav(&path).expect("write WAV");
 
-        let mut reader = hound::WavReader::open(path).expect("open WAV");
+        let mut reader = hound::WavReader::open(&path).expect("open WAV");
         assert_eq!(reader.duration(), TARGET_SAMPLE_RATE / 10);
         assert_eq!(clip.duration_ms, 100);
         assert_eq!(reader.samples::<i16>().count(), 1_600);
+
+        let reloaded = AudioClip::from_wav_file(&path).expect("reload WAV");
+        assert_eq!(reloaded.sample_rate, TARGET_SAMPLE_RATE);
+        assert_eq!(reloaded.duration_ms, 100);
+        assert_eq!(reloaded.samples.len(), 1_600);
+        assert!((reloaded.samples[0] - 0.25).abs() < 0.001);
     }
 }

@@ -305,8 +305,16 @@ impl HistoryStore for SqliteHistoryStore {
     }
 
     fn purge_retention(&self, retention: &RetentionConfig, now: DateTime<Utc>) -> EarResult<u64> {
+        Ok(self.purge_retention_audio_paths(retention, now)?.len() as u64)
+    }
+
+    fn purge_retention_audio_paths(
+        &self,
+        retention: &RetentionConfig,
+        now: DateTime<Utc>,
+    ) -> EarResult<Vec<Option<String>>> {
         if retention.retention_days.is_none() && retention.max_entries.is_none() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
 
         let mut connection = self.connection()?;
@@ -336,13 +344,41 @@ impl HistoryStore for SqliteHistoryStore {
             ids.extend(overflow);
         }
 
-        let mut deleted = 0_u64;
+        let mut removed_audio_paths = Vec::with_capacity(ids.len());
         for id in ids {
-            deleted +=
-                transaction.execute("DELETE FROM dictations WHERE id = ?1", params![id])? as u64;
+            let audio_path = transaction
+                .query_row(
+                    "SELECT audio_path FROM dictations WHERE id = ?1",
+                    params![id],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten();
+            let deleted =
+                transaction.execute("DELETE FROM dictations WHERE id = ?1", params![id])?;
+            if deleted > 0 {
+                removed_audio_paths.push(audio_path);
+            }
         }
         transaction.commit()?;
-        Ok(deleted)
+        Ok(removed_audio_paths)
+    }
+
+    fn clear_audio_paths(&self) -> EarResult<Vec<String>> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        let paths = {
+            let mut statement = transaction
+                .prepare("SELECT audio_path FROM dictations WHERE audio_path IS NOT NULL")?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        transaction.execute(
+            "UPDATE dictations SET audio_path = NULL WHERE audio_path IS NOT NULL",
+            [],
+        )?;
+        transaction.commit()?;
+        Ok(paths)
     }
 }
 
@@ -662,5 +698,36 @@ mod tests {
             .get_by_id("newest")
             .expect("newest retained")
             .is_some());
+    }
+
+    #[test]
+    fn retention_returns_removed_audio_paths_and_clear_audio_paths_nulls_only_audio() {
+        let store = SqliteHistoryStore::open_in_memory().expect("memory history");
+        let mut old = record("old", at(1, 8), DictationStatus::Completed);
+        old.audio_path = Some("D:/tmp/old.wav".to_string());
+        let mut recent = record("recent", at(1, 10), DictationStatus::Completed);
+        recent.audio_path = Some("D:/tmp/recent.wav".to_string());
+        store.insert(&old).expect("insert old");
+        store.insert(&recent).expect("insert recent");
+
+        let removed = store
+            .purge_retention_audio_paths(
+                &RetentionConfig {
+                    retention_days: Some(1),
+                    max_entries: None,
+                    ..RetentionConfig::default()
+                },
+                at(2, 9),
+            )
+            .expect("retention paths");
+        assert_eq!(removed, vec![Some("D:/tmp/old.wav".to_string())]);
+
+        let cleared_paths = store.clear_audio_paths().expect("clear audio paths");
+        assert_eq!(cleared_paths, vec!["D:/tmp/recent.wav".to_string()]);
+        let kept = store
+            .get_by_id("recent")
+            .expect("load recent")
+            .expect("recent stays in sqlite");
+        assert!(kept.audio_path.is_none());
     }
 }

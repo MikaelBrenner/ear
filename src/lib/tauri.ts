@@ -8,6 +8,7 @@ import type {
   AudioLevelEvent,
   DictationRecord,
   HealthCheckResponse,
+  HistoryQuery,
   LocalModelInfo,
   Mode,
   ModeContextSettings,
@@ -20,7 +21,9 @@ import type {
   ReplacementRule,
   SoundCue,
   SoundCuePack,
+  UsageSummary,
   VocabularyEntry,
+  VoiceModelRef,
 } from "@/types/ipc";
 
 declare global {
@@ -825,4 +828,337 @@ export async function listenDictationComplete(
     return () => {};
   }
   return listen<DictationRecord>("ear://dictation-complete", (e) => handler(e.payload));
+}
+
+function createMockWavBase64(frequencyHz = 440, durationMs = 350): string {
+  const sampleRate = 16_000;
+  const numSamples = Math.floor((sampleRate * durationMs) / 1000);
+  const dataSize = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+  const writeAscii = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, dataSize, true);
+  for (let i = 0; i < numSamples; i += 1) {
+    const t = i / sampleRate;
+    const envelope = Math.min(1, i / 400, (numSamples - i) / 400);
+    const sample = Math.sin(2 * Math.PI * frequencyHz * t) * 0.25 * envelope;
+    view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+  }
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+let mockHistory: DictationRecord[] = [
+  {
+    id: "hist-email-1",
+    createdAt: "2026-12-01T18:20:00Z",
+    status: "completed",
+    modeId: "email",
+    modeName: "Email",
+    sttProvider: "local-whisper",
+    sttModel: "whisper-large-v3-turbo-q5",
+    llmProvider: "openai",
+    llmModel: "gpt-4.1-mini",
+    activeAppName: "Microsoft Outlook",
+    activeAppId: "outlook",
+    rawTranscript: "hey team please send the quarterly metrics by friday thanks",
+    finalText:
+      "Hi team,\n\nCould you please send over the quarterly metrics by Friday?\n\nThanks!",
+    audioPath: "mock://audio/hist-email-1.wav",
+    metrics: {
+      audioDurationMs: 4200,
+      sttLatencyMs: 620,
+      llmLatencyMs: 410,
+      totalLatencyMs: 1120,
+      inputTokens: 84,
+      outputTokens: 21,
+      estimatedCostUsd: 0.0001,
+    },
+  },
+  {
+    id: "hist-msg-2",
+    createdAt: "2026-12-01T17:05:00Z",
+    status: "completed",
+    modeId: "message",
+    modeName: "Message",
+    sttProvider: "local-parakeet",
+    sttModel: "parakeet-tdt-0.6b-v2-int8",
+    activeAppName: "Slack",
+    activeAppId: "slack",
+    rawTranscript: "looks good shipping the pull request now",
+    finalText: "Looks good, shipping the pull request now.",
+    audioPath: "mock://audio/hist-msg-2.wav",
+    metrics: {
+      audioDurationMs: 2800,
+      sttLatencyMs: 290,
+      llmLatencyMs: 0,
+      totalLatencyMs: 310,
+      estimatedCostUsd: 0,
+    },
+  },
+  {
+    id: "hist-failed-3",
+    createdAt: "2026-12-01T16:12:00Z",
+    status: "failed",
+    modeId: "note",
+    modeName: "Note",
+    sttProvider: "local-whisper",
+    sttModel: "whisper-base",
+    llmProvider: "openai",
+    llmModel: "gpt-4.1-mini",
+    activeAppName: "Notion",
+    activeAppId: "notion",
+    rawTranscript: "action item migrate database index and test rollback",
+    errorMessage: "an API key is required for provider 'openai'",
+    audioPath: "mock://audio/hist-failed-3.wav",
+    metrics: {
+      audioDurationMs: 3600,
+      sttLatencyMs: 410,
+      llmLatencyMs: 0,
+      totalLatencyMs: 420,
+    },
+  },
+];
+
+export async function queryHistory(query: HistoryQuery = {}): Promise<DictationRecord[]> {
+  if (isTauriRuntime()) {
+    return invoke<DictationRecord[]>("query_history", { query });
+  }
+  const needle = query.query?.trim().toLowerCase() ?? "";
+  const filtered = mockHistory
+    .filter((record) => {
+      if (query.modeId && record.modeId !== query.modeId) return false;
+      if (query.status && record.status !== query.status) return false;
+      if (needle) {
+        const hay = [
+          record.rawTranscript ?? "",
+          record.finalText ?? "",
+          record.modeName,
+          record.activeAppName ?? "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const offset = query.offset ?? 0;
+  const limit = query.limit ?? 50;
+  return copy(filtered.slice(offset, offset + limit));
+}
+
+export async function getDictation(recordId: string): Promise<DictationRecord | null> {
+  if (isTauriRuntime()) {
+    return invoke<DictationRecord | null>("get_dictation", { recordId });
+  }
+  const found = mockHistory.find((item) => item.id === recordId);
+  return found ? copy(found) : null;
+}
+
+export async function reprocessDictation(
+  recordId: string,
+  overrideVoiceModel?: VoiceModelRef | null,
+  overrideModeId?: string | null,
+): Promise<DictationRecord> {
+  if (isTauriRuntime()) {
+    return invoke<DictationRecord>("reprocess_dictation", {
+      recordId,
+      overrideVoiceModel: overrideVoiceModel ?? null,
+      overrideModeId: overrideModeId ?? null,
+    });
+  }
+  const index = mockHistory.findIndex((item) => item.id === recordId);
+  if (index === -1) {
+    throw new Error(`dictation '${recordId}' does not exist`);
+  }
+  const existing = copy(mockHistory[index]);
+  const targetMode =
+    (overrideModeId
+      ? mockStorage.modes.find((mode) => mode.id === overrideModeId)
+      : mockStorage.modes.find((mode) => mode.id === existing.modeId)) ?? null;
+  if (overrideModeId && !targetMode) {
+    throw new Error(`Mode '${overrideModeId}' does not exist`);
+  }
+
+  let raw = existing.rawTranscript ?? "";
+  let sttProvider = existing.sttProvider;
+  let sttModel = existing.sttModel;
+  let sttLatencyMs = existing.metrics.sttLatencyMs;
+
+  if (overrideVoiceModel || !raw.trim()) {
+    if (!existing.audioPath) {
+      throw new Error("saved WAV audio is unavailable for this dictation");
+    }
+    const voice = overrideVoiceModel ?? targetMode?.voiceModel;
+    if (voice) {
+      sttProvider = voice.providerId;
+      sttModel = voice.modelId;
+    }
+    raw = raw.trim() || "retranscribed spoken audio sample";
+    sttLatencyMs = 380;
+  }
+
+  const transformed =
+    targetMode?.id === "email"
+      ? `Hi,\n\n${raw.charAt(0).toUpperCase()}${raw.slice(1)}.\n\nBest,`
+      : targetMode?.id === "note"
+        ? `- ${raw.charAt(0).toUpperCase()}${raw.slice(1)}`
+        : `${raw.charAt(0).toUpperCase()}${raw.slice(1)}.`;
+
+  const finalText = (await previewReplacements(transformed, mockStorage.replacements)).trim();
+  const hasLlm = Boolean(targetMode?.llmModel);
+  const updated: DictationRecord = {
+    ...existing,
+    status: "completed",
+    modeId: targetMode?.id ?? existing.modeId,
+    modeName: targetMode?.name ?? existing.modeName,
+    sttProvider,
+    sttModel,
+    llmProvider: targetMode?.llmModel?.providerId,
+    llmModel: targetMode?.llmModel?.modelId,
+    rawTranscript: raw,
+    finalText,
+    errorMessage: undefined,
+    metrics: {
+      ...existing.metrics,
+      sttLatencyMs,
+      llmLatencyMs: hasLlm ? 320 : 0,
+      totalLatencyMs: sttLatencyMs + (hasLlm ? 320 : 0) + 15,
+      inputTokens: hasLlm ? 64 : undefined,
+      outputTokens: hasLlm ? 18 : undefined,
+      estimatedCostUsd: hasLlm ? 0.0001 : 0,
+    },
+  };
+  mockHistory[index] = updated;
+  return copy(updated);
+}
+
+export async function deleteDictation(recordId: string): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("delete_dictation", { recordId });
+  }
+  const before = mockHistory.length;
+  mockHistory = mockHistory.filter((item) => item.id !== recordId);
+  return mockHistory.length < before;
+}
+
+export async function clearHistory(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("clear_history");
+  }
+  const count = mockHistory.length;
+  mockHistory = [];
+  return count;
+}
+
+export async function purgeAudioFilesOnly(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("purge_audio_files_only");
+  }
+  let count = 0;
+  mockHistory = mockHistory.map((item) => {
+    if (item.audioPath) {
+      count += 1;
+      const next = { ...item };
+      delete next.audioPath;
+      return next;
+    }
+    return item;
+  });
+  return count;
+}
+
+export async function runRetentionPurge(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("run_retention_purge");
+  }
+  const { retentionDays, maxEntries } = mockStorage.settings.retention;
+  const now = Date.now();
+  const keptByAge =
+    retentionDays == null
+      ? mockHistory
+      : mockHistory.filter(
+          (item) => now - Date.parse(item.createdAt) <= retentionDays * 86_400_000,
+        );
+  const kept =
+    maxEntries == null
+      ? keptByAge
+      : keptByAge
+          .slice()
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          .slice(0, maxEntries);
+  const removed = mockHistory.length - kept.length;
+  mockHistory = kept;
+  return removed;
+}
+
+export async function getUsageSummary(): Promise<UsageSummary> {
+  if (isTauriRuntime()) {
+    return invoke<UsageSummary>("get_usage_summary");
+  }
+  const totalDictations = mockHistory.length;
+  const completedDictations = mockHistory.filter((item) => item.status === "completed").length;
+  const failedDictations = mockHistory.filter((item) => item.status === "failed").length;
+  const averageSttLatencyMs =
+    totalDictations === 0
+      ? 0
+      : mockHistory.reduce((acc, item) => acc + item.metrics.sttLatencyMs, 0) / totalDictations;
+  const averageLlmLatencyMs =
+    totalDictations === 0
+      ? 0
+      : mockHistory.reduce((acc, item) => acc + item.metrics.llmLatencyMs, 0) / totalDictations;
+  const totalInputTokens = mockHistory.reduce(
+    (acc, item) => acc + (item.metrics.inputTokens ?? 0),
+    0,
+  );
+  const totalOutputTokens = mockHistory.reduce(
+    (acc, item) => acc + (item.metrics.outputTokens ?? 0),
+    0,
+  );
+  const estimatedCostUsd = mockHistory.reduce(
+    (acc, item) => acc + (item.metrics.estimatedCostUsd ?? 0),
+    0,
+  );
+  return {
+    totalDictations,
+    completedDictations,
+    failedDictations,
+    averageSttLatencyMs,
+    averageLlmLatencyMs,
+    totalInputTokens,
+    totalOutputTokens,
+    estimatedCostUsd,
+  };
+}
+
+export async function readAudioBase64(recordId: string): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>("read_audio_base64", { recordId });
+  }
+  const found = mockHistory.find((item) => item.id === recordId);
+  if (!found?.audioPath) {
+    return null;
+  }
+  return createMockWavBase64();
 }

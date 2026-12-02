@@ -21,6 +21,7 @@ import {
   toggleHudPreview,
 } from "@/lib/tauri";
 import { useAppStore, type NavSection } from "@/stores/appStore";
+import { HistoryApp } from "@/windows/main/HistoryApp";
 import { ModelsApp } from "@/windows/main/ModelsApp";
 import { ModesApp } from "@/windows/main/ModesApp";
 import { ProvidersApp } from "@/windows/main/ProvidersApp";
@@ -228,6 +229,8 @@ export function MainApp() {
                 "Configure Voice/LLM pipelines, prompts, context rules, and app auto-activation."
               ) : activeSection === "vocabulary" ? (
                 "Manage custom STT/LLM vocabulary spellings and deterministic post-processing replacements."
+              ) : activeSection === "history" ? (
+                "Search dictation transcripts, inspect Raw vs Final diffs, replay audio, reprocess entries, and review BYOK spend."
               ) : (
                 <>
                   Scaffold ready — implementation tracked in{" "}
@@ -253,6 +256,8 @@ export function MainApp() {
           <ModesApp />
         ) : activeSection === "vocabulary" ? (
           <VocabularyApp />
+        ) : activeSection === "history" ? (
+          <HistoryApp />
         ) : (
         <section className="grid max-w-3xl gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">

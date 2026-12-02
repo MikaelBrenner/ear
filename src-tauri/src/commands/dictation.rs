@@ -187,6 +187,13 @@ async fn process_dictation(
     if let Err(error) = app.emit("ear://dictation-complete", &record) {
         tracing::debug!(%error, "failed to emit completed dictation");
     }
+    if let Err(error) = crate::commands::history::enforce_retention_for_stores(
+        state.config.as_ref(),
+        state.history.as_ref(),
+        &state.data_dir,
+    ) {
+        tracing::warn!(%error, "failed to enforce dictation retention policy");
+    }
     if completed {
         if let Ok(settings) = state.config.load_settings() {
             if settings.hud.auto_close_after_paste {

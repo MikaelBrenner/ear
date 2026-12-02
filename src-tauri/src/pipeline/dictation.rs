@@ -1,4 +1,9 @@
-use std::{fs, path::PathBuf, sync::Arc, time::Instant};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Instant,
+};
 
 use async_trait::async_trait;
 use chrono::Utc;
@@ -7,9 +12,11 @@ use uuid::Uuid;
 use crate::{
     audio::AudioClip,
     domain::{
-        ActiveAppInfo, DictationMetrics, DictationRecord, DictationStatus, Mode, PipelineState,
+        ActiveAppInfo, DictationMetrics, DictationRecord, DictationStatus, Mode,
+        ModeContextSettings, PipelineState, ProviderConfig, SttProviderKind, VocabularyEntry,
+        VoiceModelRef,
     },
-    error::EarError,
+    error::{EarError, EarResult},
     llm::LlmRequest,
     models::ModelManager,
     platform::{PasteService, SecretStore},
@@ -149,130 +156,41 @@ impl DictationExecutor {
             return record;
         }
 
-        let vocabulary = match self.config.load_vocabulary() {
-            Ok(vocabulary) => vocabulary,
-            Err(error) => return self.fail(record, error, started),
-        };
-        let providers = match self.config.list_providers() {
-            Ok(providers) => providers,
-            Err(error) => return self.fail(record, error, started),
-        };
-        let stt = match resolve_stt_provider(
-            &dictation.mode.voice_model,
-            &providers,
-            self.secrets.as_ref(),
-            self.models.clone(),
-        ) {
-            Ok(provider) => provider,
-            Err(error) => return self.fail(record, error, started),
-        };
-        let stt_response = match stt
-            .transcribe(SttRequest {
-                audio: audio.clone(),
-                model_id: dictation.mode.voice_model.model_id.clone(),
-                language: dictation.mode.voice_model.language.clone(),
-                translate_to_english: dictation.mode.voice_model.translate_to_english,
-                vocabulary_hints: vocabulary.iter().map(|entry| entry.term.clone()).collect(),
-            })
+        let stage = match self
+            .run_stt_and_update(&mut record, &dictation.mode.voice_model, &audio)
             .await
         {
-            Ok(response) => response,
+            Ok(outcome) => outcome,
             Err(error) => return self.fail(record, error, started),
         };
-        record.raw_transcript = Some(stt_response.text.clone());
-        record.metrics.stt_latency_ms = stt_response.latency_ms;
         if let Err(error) = self.history.update(&record) {
             return self.fail(record, error, started);
         }
 
         stage_sink.on_stage(PipelineState::PostProcessing).await;
 
-        let mut final_text = stt_response.text;
-        if let Some(llm_model) = &dictation.mode.llm_model {
-            let llm_config = match providers
-                .iter()
-                .find(|provider| provider.id == llm_model.provider_id)
-            {
-                Some(config) => config,
-                None => {
-                    return self.fail(
-                        record,
-                        EarError::Config(format!(
-                            "LLM provider '{}' is not configured",
-                            llm_model.provider_id
-                        )),
-                        started,
-                    )
-                }
-            };
-            let llm = match llm_provider(llm_config, self.secrets.as_ref()) {
-                Ok(provider) => provider,
-                Err(error) => return self.fail(record, error, started),
-            };
-            let prompt = compose_prompt(
+        let post = match self
+            .run_postprocess(
                 &dictation.mode,
                 record.raw_transcript.as_deref().unwrap_or_default(),
-                &vocabulary,
-                &PromptContext {
-                    active_app_name: dictation
-                        .active_app
-                        .as_ref()
-                        .map(|app| app.app_name.clone()),
-                    active_window_title: dictation
-                        .active_app
-                        .as_ref()
-                        .and_then(|app| app.window_title.clone()),
-                    selected_text: dictation.selected_text.clone(),
-                },
-            );
-            let llm_response = match llm
-                .complete(LlmRequest {
-                    model_id: llm_model.model_id.clone(),
-                    system_prompt: prompt.system_prompt,
-                    user_prompt: prompt.user_prompt,
-                    max_tokens: None,
-                })
-                .await
-            {
-                Ok(response) => response,
-                Err(error) => return self.fail(record, error, started),
-            };
-            final_text = llm_response.text;
-            record.metrics.llm_latency_ms = llm_response.latency_ms;
-            record.metrics.input_tokens = llm_response.usage.input_tokens;
-            record.metrics.output_tokens = llm_response.usage.output_tokens;
-        }
-
-        let replacements = match self.config.load_replacements() {
-            Ok(replacements) => replacements,
+                dictation
+                    .active_app
+                    .as_ref()
+                    .map(|app| app.app_name.as_str()),
+                dictation
+                    .active_app
+                    .as_ref()
+                    .and_then(|app| app.window_title.as_deref()),
+                dictation.selected_text.as_deref(),
+                &stage.vocabulary,
+                &stage.providers,
+            )
+            .await
+        {
+            Ok(post) => post,
             Err(error) => return self.fail(record, error, started),
         };
-        final_text = match apply_replacements(&final_text, &replacements) {
-            Ok(text) => text.trim().to_string(),
-            Err(error) => return self.fail(record, error, started),
-        };
-        if final_text.is_empty() {
-            return self.fail(
-                record,
-                EarError::Stt("no transcript text was produced".to_string()),
-                started,
-            );
-        }
-        record.final_text = Some(final_text.clone());
-        if let Ok(pricing) = self.config.load_pricing().map(PricingCatalog::from_value) {
-            record.metrics.estimated_cost_usd = pricing.total_cost_usd(
-                &dictation.mode.voice_model.model_id,
-                audio.duration_ms,
-                dictation.mode.llm_model.as_ref().map(|model| {
-                    (
-                        model.provider_id.as_str(),
-                        model.model_id.as_str(),
-                        record.metrics.input_tokens,
-                        record.metrics.output_tokens,
-                    )
-                }),
-            );
-        }
+        self.apply_postprocess_to_record(&mut record, &dictation.mode, audio.duration_ms, post);
         if let Err(error) = self.history.update(&record) {
             return self.fail(record, error, started);
         }
@@ -282,10 +200,10 @@ impl DictationExecutor {
             Err(error) => return self.fail(record, error, started),
         };
         stage_sink.on_stage(PipelineState::Delivering).await;
-        if let Err(error) = self
-            .paste
-            .paste_text(&final_text, settings.clipboard_restore_delay_ms)
-        {
+        if let Err(error) = self.paste.paste_text(
+            record.final_text.as_deref().unwrap_or_default(),
+            settings.clipboard_restore_delay_ms,
+        ) {
             return self.fail(record, error, started);
         }
         record.status = DictationStatus::Completed;
@@ -294,6 +212,296 @@ impl DictationExecutor {
             return self.fail(record, error, started);
         }
         self.finish_audio_retention(record, &settings)
+    }
+
+    /// Re-run STT+LLM (when `override_voice_model` is provided or `raw_transcript` is empty)
+    /// or LLM/replacements-only using the stored `raw_transcript`, updating SQLite + FTS5
+    /// without re-pasting into the foreground application.
+    pub async fn reprocess(
+        &self,
+        record_id: &str,
+        override_voice_model: Option<VoiceModelRef>,
+        override_mode_id: Option<&str>,
+    ) -> EarResult<DictationRecord> {
+        let started = Instant::now();
+        let existing = self
+            .history
+            .get_by_id(record_id)?
+            .ok_or_else(|| EarError::Storage(format!("dictation '{record_id}' does not exist")))?;
+        let mut record = existing.clone();
+
+        let mode = self.resolve_reprocess_mode(&existing, override_mode_id)?;
+        record.mode_id = mode.id.clone();
+        record.mode_name = mode.name.clone();
+
+        let needs_stt = override_voice_model.is_some()
+            || record
+                .raw_transcript
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty();
+
+        let (vocabulary, providers) = if needs_stt {
+            let audio_path = self.validated_record_audio_path(&existing)?;
+            let audio = AudioClip::from_wav_file(&audio_path)?;
+            record.metrics.audio_duration_ms = audio.duration_ms;
+            let target_voice = if let Some(voice) = override_voice_model {
+                voice
+            } else if override_mode_id.is_some()
+                || (mode.voice_model.provider_id == existing.stt_provider
+                    && mode.voice_model.model_id == existing.stt_model)
+            {
+                mode.voice_model.clone()
+            } else {
+                let providers = self.config.list_providers().unwrap_or_default();
+                voice_model_from_record(&existing, &mode.voice_model, &providers)
+            };
+            match self
+                .run_stt_and_update(&mut record, &target_voice, &audio)
+                .await
+            {
+                Ok(stage) => {
+                    if existing.status == DictationStatus::Failed {
+                        let _ = self.history.update(&record);
+                    }
+                    (stage.vocabulary, stage.providers)
+                }
+                Err(error) => {
+                    if existing.status == DictationStatus::Failed {
+                        record.error_message = Some(error.to_string());
+                        let _ = self.history.update(&record);
+                    }
+                    return Err(error);
+                }
+            }
+        } else {
+            (
+                self.config.load_vocabulary()?,
+                self.config.list_providers()?,
+            )
+        };
+
+        let raw_transcript = record
+            .raw_transcript
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                EarError::Stt("no raw transcript is available to reprocess".to_string())
+            })?;
+
+        let post = match self
+            .run_postprocess(
+                &mode,
+                &raw_transcript,
+                record.active_app_name.as_deref(),
+                None,
+                record.selected_text.as_deref(),
+                &vocabulary,
+                &providers,
+            )
+            .await
+        {
+            Ok(post) => post,
+            Err(error) => {
+                if existing.status == DictationStatus::Failed {
+                    record.error_message = Some(error.to_string());
+                    let _ = self.history.update(&record);
+                }
+                return Err(error);
+            }
+        };
+
+        let audio_duration_ms = record.metrics.audio_duration_ms;
+        self.apply_postprocess_to_record(&mut record, &mode, audio_duration_ms, post);
+        record.status = DictationStatus::Completed;
+        record.error_message = None;
+        record.metrics.total_latency_ms = started.elapsed().as_millis() as u64;
+        self.history.update(&record)?;
+        Ok(record)
+    }
+
+    async fn run_stt_and_update(
+        &self,
+        record: &mut DictationRecord,
+        voice_model: &VoiceModelRef,
+        audio: &AudioClip,
+    ) -> EarResult<SttStageData> {
+        let vocabulary = self.config.load_vocabulary()?;
+        let providers = self.config.list_providers()?;
+        let stt = resolve_stt_provider(
+            voice_model,
+            &providers,
+            self.secrets.as_ref(),
+            self.models.clone(),
+        )?;
+        let stt_response = stt
+            .transcribe(SttRequest {
+                audio: audio.clone(),
+                model_id: voice_model.model_id.clone(),
+                language: voice_model.language.clone(),
+                translate_to_english: voice_model.translate_to_english,
+                vocabulary_hints: vocabulary.iter().map(|entry| entry.term.clone()).collect(),
+            })
+            .await?;
+
+        record.stt_provider = voice_model.provider_id.clone();
+        record.stt_model = voice_model.model_id.clone();
+        record.raw_transcript = Some(stt_response.text);
+        record.metrics.stt_latency_ms = stt_response.latency_ms;
+
+        Ok(SttStageData {
+            vocabulary,
+            providers,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_postprocess(
+        &self,
+        mode: &Mode,
+        raw_transcript: &str,
+        active_app_name: Option<&str>,
+        active_window_title: Option<&str>,
+        selected_text: Option<&str>,
+        vocabulary: &[VocabularyEntry],
+        providers: &[ProviderConfig],
+    ) -> EarResult<PostprocessData> {
+        let mut final_text = raw_transcript.to_string();
+        let mut llm_latency_ms = 0;
+        let mut input_tokens = None;
+        let mut output_tokens = None;
+
+        if let Some(llm_model) = &mode.llm_model {
+            let llm_config = providers
+                .iter()
+                .find(|provider| provider.id == llm_model.provider_id)
+                .ok_or_else(|| {
+                    EarError::Config(format!(
+                        "LLM provider '{}' is not configured",
+                        llm_model.provider_id
+                    ))
+                })?;
+            let llm = llm_provider(llm_config, self.secrets.as_ref())?;
+            let prompt = compose_prompt(
+                mode,
+                raw_transcript,
+                vocabulary,
+                &PromptContext {
+                    active_app_name: active_app_name.map(ToOwned::to_owned),
+                    active_window_title: active_window_title.map(ToOwned::to_owned),
+                    selected_text: selected_text.map(ToOwned::to_owned),
+                },
+            );
+            let llm_response = llm
+                .complete(LlmRequest {
+                    model_id: llm_model.model_id.clone(),
+                    system_prompt: prompt.system_prompt,
+                    user_prompt: prompt.user_prompt,
+                    max_tokens: None,
+                })
+                .await?;
+            final_text = llm_response.text;
+            llm_latency_ms = llm_response.latency_ms;
+            input_tokens = llm_response.usage.input_tokens;
+            output_tokens = llm_response.usage.output_tokens;
+        }
+
+        let replacements = self.config.load_replacements()?;
+        final_text = apply_replacements(&final_text, &replacements)?
+            .trim()
+            .to_string();
+        if final_text.is_empty() {
+            return Err(EarError::Stt("no transcript text was produced".to_string()));
+        }
+
+        Ok(PostprocessData {
+            final_text,
+            llm_latency_ms,
+            input_tokens,
+            output_tokens,
+        })
+    }
+
+    fn apply_postprocess_to_record(
+        &self,
+        record: &mut DictationRecord,
+        mode: &Mode,
+        audio_duration_ms: u64,
+        post: PostprocessData,
+    ) {
+        record.llm_provider = mode
+            .llm_model
+            .as_ref()
+            .map(|model| model.provider_id.clone());
+        record.llm_model = mode.llm_model.as_ref().map(|model| model.model_id.clone());
+        record.final_text = Some(post.final_text);
+        record.metrics.llm_latency_ms = post.llm_latency_ms;
+        record.metrics.input_tokens = post.input_tokens;
+        record.metrics.output_tokens = post.output_tokens;
+        record.metrics.estimated_cost_usd = self
+            .config
+            .load_pricing()
+            .map(PricingCatalog::from_value)
+            .ok()
+            .and_then(|pricing| {
+                pricing.total_cost_usd(
+                    &record.stt_model,
+                    audio_duration_ms,
+                    mode.llm_model.as_ref().map(|model| {
+                        (
+                            model.provider_id.as_str(),
+                            model.model_id.as_str(),
+                            post.input_tokens,
+                            post.output_tokens,
+                        )
+                    }),
+                )
+            });
+    }
+
+    fn resolve_reprocess_mode(
+        &self,
+        record: &DictationRecord,
+        override_mode_id: Option<&str>,
+    ) -> EarResult<Mode> {
+        let modes = self.config.list_modes()?;
+        if let Some(target_id) = override_mode_id {
+            return modes
+                .into_iter()
+                .find(|mode| mode.id == target_id)
+                .ok_or_else(|| EarError::Config(format!("Mode '{target_id}' does not exist")));
+        }
+        if let Some(existing_mode) = modes.into_iter().find(|mode| mode.id == record.mode_id) {
+            return Ok(existing_mode);
+        }
+        let providers = self.config.list_providers().unwrap_or_default();
+        let default_voice = VoiceModelRef {
+            provider_id: record.stt_provider.clone(),
+            provider_kind: SttProviderKind::OpenaiCompat,
+            model_id: record.stt_model.clone(),
+            language: "auto".to_string(),
+            translate_to_english: false,
+        };
+        Ok(Mode {
+            id: record.mode_id.clone(),
+            name: record.mode_name.clone(),
+            built_in: false,
+            icon: "mic".to_string(),
+            voice_model: voice_model_from_record(record, &default_voice, &providers),
+            llm_model: None,
+            system_prompt: String::new(),
+            tone: None,
+            context: ModeContextSettings::default(),
+            activation_rules: Vec::new(),
+        })
+    }
+
+    fn validated_record_audio_path(&self, record: &DictationRecord) -> EarResult<PathBuf> {
+        let raw_path = record.audio_path.as_deref().ok_or_else(|| {
+            EarError::Config("saved WAV audio is unavailable for this dictation".to_string())
+        })?;
+        validated_audio_file(&self.data_dir, raw_path)
     }
 
     fn fail(
@@ -346,6 +554,71 @@ impl DictationExecutor {
 
     fn audio_path(&self, id: &str) -> PathBuf {
         self.data_dir.join("audio").join(format!("{id}.wav"))
+    }
+}
+
+struct SttStageData {
+    vocabulary: Vec<VocabularyEntry>,
+    providers: Vec<ProviderConfig>,
+}
+
+struct PostprocessData {
+    final_text: String,
+    llm_latency_ms: u64,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+}
+
+pub(crate) fn validated_audio_file(data_dir: &Path, raw_path: &str) -> EarResult<PathBuf> {
+    let audio_dir = fs::canonicalize(data_dir.join("audio"))
+        .map_err(|_| EarError::Config("saved WAV audio directory is unavailable".to_string()))?;
+    let candidate = PathBuf::from(raw_path);
+    let canonical = fs::canonicalize(candidate).map_err(|error| {
+        EarError::Audio(format!("saved WAV audio file is unavailable: {error}"))
+    })?;
+    if !canonical.starts_with(&audio_dir) {
+        return Err(EarError::Config(
+            "refusing to read audio outside Ear's audio directory".to_string(),
+        ));
+    }
+    Ok(canonical)
+}
+
+fn voice_model_from_record(
+    record: &DictationRecord,
+    mode_voice: &VoiceModelRef,
+    providers: &[ProviderConfig],
+) -> VoiceModelRef {
+    let provider_kind = providers
+        .iter()
+        .find(|provider| provider.id == record.stt_provider)
+        .and_then(|provider| match provider.kind {
+            crate::domain::ProviderKind::LocalWhisper => Some(SttProviderKind::LocalWhisper),
+            crate::domain::ProviderKind::LocalParakeet => Some(SttProviderKind::LocalParakeet),
+            crate::domain::ProviderKind::Openai => Some(SttProviderKind::Openai),
+            crate::domain::ProviderKind::Gemini => Some(SttProviderKind::Gemini),
+            crate::domain::ProviderKind::OpenaiCompat => Some(SttProviderKind::OpenaiCompat),
+            crate::domain::ProviderKind::Anthropic | crate::domain::ProviderKind::Ollama => None,
+        })
+        .unwrap_or(match record.stt_provider.as_str() {
+            "local-parakeet" => SttProviderKind::LocalParakeet,
+            "openai" => SttProviderKind::Openai,
+            "gemini" => SttProviderKind::Gemini,
+            "local-whisper" => SttProviderKind::LocalWhisper,
+            _ => SttProviderKind::OpenaiCompat,
+        });
+
+    let same_provider = mode_voice.provider_id == record.stt_provider;
+    VoiceModelRef {
+        provider_id: record.stt_provider.clone(),
+        provider_kind,
+        model_id: record.stt_model.clone(),
+        language: if same_provider {
+            mode_voice.language.clone()
+        } else {
+            "auto".to_string()
+        },
+        translate_to_english: same_provider && mode_voice.translate_to_english,
     }
 }
 
@@ -765,5 +1038,207 @@ mod tests {
             paste.values.lock().expect("paste").as_slice(),
             &["offline Ear transcript"]
         );
+    }
+
+    #[tokio::test]
+    async fn reprocess_recovers_failed_stt_from_wav_and_syncs_fts5() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let stt_server = MockHttpServer::start(vec![
+            MockResponse::json(500, r#"{"error":{"message":"temporary outage"}}"#),
+            MockResponse::json(200, r#"{"text":"recovered stt dictation"}"#),
+        ]);
+        let config = Arc::new(JsonConfigStore::new(directory.path()).expect("config"));
+        config
+            .save_provider(&ProviderConfig {
+                id: "openai".to_string(),
+                display_name: "OpenAI".to_string(),
+                kind: ProviderKind::Openai,
+                capabilities: vec![ProviderCapability::Stt, ProviderCapability::Llm],
+                base_url: Some(format!("{}/v1", stt_server.url())),
+                default_model: Some("gpt-4o-mini-transcribe".to_string()),
+                requires_api_key: true,
+                has_api_key: true,
+            })
+            .expect("provider");
+        let secrets = Arc::new(MockSecrets::default());
+        secrets
+            .set_secret("openai", "sk-reprocess-stt")
+            .expect("secret");
+        let history = Arc::new(
+            SqliteHistoryStore::open(directory.path().join("history.sqlite")).expect("history"),
+        );
+        let paste = Arc::new(MockPaste::default());
+        let executor = DictationExecutor::new(
+            directory.path().to_path_buf(),
+            history.clone(),
+            config,
+            secrets,
+            paste.clone(),
+        );
+
+        let mut mode = starter_modes()
+            .into_iter()
+            .find(|item| item.id == "raw-voice")
+            .expect("raw-voice");
+        mode.voice_model = VoiceModelRef {
+            provider_id: "openai".to_string(),
+            provider_kind: SttProviderKind::Openai,
+            model_id: "gpt-4o-mini-transcribe".to_string(),
+            language: "en".to_string(),
+            translate_to_english: false,
+        };
+
+        let failed = executor
+            .execute(
+                ActiveDictation::new(mode, None, None),
+                AudioClip::new(vec![0.1; 1_600]),
+            )
+            .await;
+        assert_eq!(failed.status, DictationStatus::Failed);
+        assert!(failed.raw_transcript.is_none());
+        assert!(failed.audio_path.is_some());
+
+        let recovered = executor
+            .reprocess(&failed.id, None, None)
+            .await
+            .expect("reprocess should recover failed STT");
+        assert_eq!(recovered.status, DictationStatus::Completed);
+        assert!(recovered.error_message.is_none());
+        assert_eq!(
+            recovered.raw_transcript.as_deref(),
+            Some("recovered stt dictation")
+        );
+        assert_eq!(
+            recovered.final_text.as_deref(),
+            Some("recovered stt dictation")
+        );
+        // Reprocessing from history does not re-paste over the foreground app.
+        assert!(paste.values.lock().expect("paste").is_empty());
+
+        let fts_hits = history
+            .search(&crate::domain::HistoryQuery {
+                query: Some("recovered".to_string()),
+                ..Default::default()
+            })
+            .expect("fts search");
+        assert_eq!(fts_hits.len(), 1);
+        assert_eq!(fts_hits[0].id, recovered.id);
+    }
+
+    #[tokio::test]
+    async fn reprocess_runs_llm_only_on_saved_raw_and_supports_voice_model_override() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let server = MockHttpServer::start(vec![
+            MockResponse::json(200, r#"{"text":"initial whisper raw text"}"#),
+            MockResponse::json(500, r#"{"error":{"message":"llm quota"}}"#),
+            MockResponse::json(
+                200,
+                r#"{"choices":[{"message":{"content":"Polished Ear paragraph"}}],"usage":{"prompt_tokens":18,"completion_tokens":7}}"#,
+            ),
+            MockResponse::json(200, r#"{"text":"retranscribed crystal audio"}"#),
+            MockResponse::json(
+                200,
+                r#"{"choices":[{"message":{"content":"Clean email draft"}}],"usage":{"prompt_tokens":20,"completion_tokens":5}}"#,
+            ),
+        ]);
+        let config = Arc::new(JsonConfigStore::new(directory.path()).expect("config"));
+        config
+            .save_provider(&ProviderConfig {
+                id: "openai".to_string(),
+                display_name: "OpenAI".to_string(),
+                kind: ProviderKind::Openai,
+                capabilities: vec![ProviderCapability::Stt, ProviderCapability::Llm],
+                base_url: Some(format!("{}/v1", server.url())),
+                default_model: Some("gpt-4.1-mini".to_string()),
+                requires_api_key: true,
+                has_api_key: true,
+            })
+            .expect("provider");
+        let secrets = Arc::new(MockSecrets::default());
+        secrets
+            .set_secret("openai", "sk-reprocess-llm")
+            .expect("secret");
+        let history = Arc::new(
+            SqliteHistoryStore::open(directory.path().join("history.sqlite")).expect("history"),
+        );
+        let paste = Arc::new(MockPaste::default());
+        let executor = DictationExecutor::new(
+            directory.path().to_path_buf(),
+            history.clone(),
+            config,
+            secrets,
+            paste,
+        );
+
+        let mut email_mode = starter_modes()
+            .into_iter()
+            .find(|item| item.id == "email")
+            .expect("email");
+        email_mode.voice_model = VoiceModelRef {
+            provider_id: "openai".to_string(),
+            provider_kind: SttProviderKind::Openai,
+            model_id: "gpt-4o-mini-transcribe".to_string(),
+            language: "en".to_string(),
+            translate_to_english: false,
+        };
+
+        let failed_llm = executor
+            .execute(
+                ActiveDictation::new(email_mode, None, None),
+                AudioClip::new(vec![0.1; 1_600]),
+            )
+            .await;
+        assert_eq!(failed_llm.status, DictationStatus::Failed);
+        assert_eq!(
+            failed_llm.raw_transcript.as_deref(),
+            Some("initial whisper raw text")
+        );
+
+        // First reprocess: no voice override + existing raw_transcript -> LLM-only path.
+        let llm_recovered = executor
+            .reprocess(&failed_llm.id, None, Some("email"))
+            .await
+            .expect("llm-only reprocess recovers");
+        assert_eq!(llm_recovered.status, DictationStatus::Completed);
+        assert_eq!(
+            llm_recovered.raw_transcript.as_deref(),
+            Some("initial whisper raw text")
+        );
+        assert_eq!(
+            llm_recovered.final_text.as_deref(),
+            Some("Polished Ear paragraph")
+        );
+        assert_eq!(llm_recovered.metrics.input_tokens, Some(18));
+        assert_eq!(llm_recovered.metrics.output_tokens, Some(7));
+
+        // Second reprocess: explicit VoiceModelRef override -> re-runs STT + LLM from WAV.
+        let stt_reran = executor
+            .reprocess(
+                &failed_llm.id,
+                Some(VoiceModelRef {
+                    provider_id: "openai".to_string(),
+                    provider_kind: SttProviderKind::Openai,
+                    model_id: "whisper-1".to_string(),
+                    language: "en".to_string(),
+                    translate_to_english: false,
+                }),
+                Some("email"),
+            )
+            .await
+            .expect("voice override reprocess succeeds");
+        assert_eq!(stt_reran.stt_model, "whisper-1");
+        assert_eq!(
+            stt_reran.raw_transcript.as_deref(),
+            Some("retranscribed crystal audio")
+        );
+        assert_eq!(stt_reran.final_text.as_deref(), Some("Clean email draft"));
+
+        let fts_hits = history
+            .search(&crate::domain::HistoryQuery {
+                query: Some("Clean".to_string()),
+                ..Default::default()
+            })
+            .expect("fts updated");
+        assert_eq!(fts_hits.len(), 1);
     }
 }
