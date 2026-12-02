@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "project": "Ear",
   "targetVersion": "v1.0.0",
-  "updatedAt": "2026-12-01T17:43:01-03:00",
+  "updatedAt": "2026-12-02T00:18:00-03:00",
   "activeWaveId": null,
-  "nextWaveId": "W4",
+  "nextWaveId": "W5",
   "waves": [
     {
       "id": "W0",
@@ -249,7 +249,9 @@
     {
       "id": "W4",
       "name": "Cloud BYOK Providers, Post-Processing & Core Dictation Pipeline",
-      "status": "pending",
+      "status": "done",
+      "completedAt": "2026-12-02T00:18:00-03:00",
+      "commit": "fe51f1f16e8a1c1e2a785bf1a5a4aa1a5ecd1d8e",
       "dependsOn": ["W3"],
       "planFile": "tracker/waves/wave-04.md",
       "goal": "Deliver the first complete end-to-end BYOK dictation experience: OpenAI/Gemini/OpenAI-compat STT, OpenAI/Anthropic/Gemini/Ollama/OpenAI-compat LLM, Prompt Composer, Deterministic Replacements, PipelineOrchestrator, and Providers UI.",
@@ -265,7 +267,7 @@
           "id": "W4-T1",
           "title": "Implement Cloud BYOK STT providers (OpenAI, Gemini Audio, Generic OpenAI-Compat)",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "All 3 STT providers pass HTTP mock-server tests verifying headers, multipart/JSON bodies, vocabulary prompt, and error handling"
           ]
@@ -274,7 +276,7 @@
           "id": "W4-T2",
           "title": "Implement Cloud & Local-Server LLM providers (OpenAI, Anthropic, Gemini, Ollama discovery, OpenAI-Compat)",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "All 5 LLM provider adapters extract text + token usage accurately in mock-server tests",
             "Ollama provider discovers installed models via GET /api/tags",
@@ -285,7 +287,7 @@
           "id": "W4-T3",
           "title": "Implement PromptComposer, ReplacementEngine, and BYOK cost estimator",
           "layer": "rust",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "PromptComposer cleanly wraps system prompt, vocabulary hints, active app, and selected text",
             "ReplacementEngine supports ordered case-insensitive literal, whole-word, and regex substitutions with unit tests",
@@ -296,7 +298,7 @@
           "id": "W4-T4",
           "title": "Wire PipelineOrchestrator end-to-end and build Providers/API Keys settings UI",
           "layer": "ui",
-          "status": "pending",
+          "status": "done",
           "acceptanceCriteria": [
             "Full loop Hotkey -> Audio -> Save Pending WAV -> STT -> LLM -> Replacements -> Auto-Paste -> Commit History works end-to-end",
             "Providers page allows configuring API keys (keyring-backed), Ollama URL + model refresh, custom OpenAI-compatible endpoints, and Test Connection"
