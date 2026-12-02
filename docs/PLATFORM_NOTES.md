@@ -70,7 +70,7 @@ The HUD must appear smoothly over any app (including games/IDEs/full-screen spac
 
 ## 5. Audio Hot-Plug Resilience (`audio/`)
 
-A common Superwhisper Windows pain point is audio capture failing after Bluetooth headphones disconnect/reconnect.
+A common Windows audio capture failure mode is audio streams stalling after Bluetooth headphones disconnect/reconnect.
 - Use `cpal` on a dedicated audio controller thread.
 - Subscribe to OS device notifications (Windows WASAPI `IMMNotificationClient` / macOS CoreAudio property listener, plus lightweight fallback check before each recording start).
 - Always re-verify the target input device at `start_recording()`; if the explicitly chosen mic is missing, gracefully fall back to the OS default input device and emit `ear://audio-device-changed` so the UI informs the user.

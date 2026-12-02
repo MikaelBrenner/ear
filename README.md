@@ -1,6 +1,6 @@
 # Ear
 
-**Ear** is a fast, local-first, **BYOK (Bring Your Own Key)** desktop voice dictation and AI text-transformation app for **Windows and macOS** — built as a focused, subscription-free alternative to Superwhisper Pro.
+**Ear** is a fast, local-first, **BYOK (Bring Your Own Key)** desktop voice dictation and AI text-transformation app for **Windows and macOS** — built to be fast, private, and free of subscription lock-in.
 
 ## Core Capabilities (v1)
 

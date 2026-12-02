@@ -2,7 +2,7 @@
 
 ## 1. Vision & Goal
 
-**Ear** is a fast, local-first, **BYOK (Bring Your Own Key)** desktop voice dictation and AI text-transformation app for **Windows and macOS**. It delivers the focused high-leverage core of **Superwhisper Pro** without subscription lock-in, cloud middlemen, or bloat.
+**Ear** is a fast, local-first, **BYOK (Bring Your Own Key)** desktop voice dictation and AI text-transformation app for **Windows and macOS**. It delivers focused two-stage voice dictation and AI formatting without subscription lock-in, cloud middlemen, or bloat.
 
 ### Success Criteria for v1
 1. User can hold (Push-to-Talk) or tap (Toggle) a global hotkey in **any** Windows or macOS application, speak naturally, and receive clean, mode-formatted text pasted cleanly at their cursor without losing their clipboard or window focus.
