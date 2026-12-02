@@ -7,6 +7,7 @@
 
 use std::{
     cell::RefCell,
+    collections::HashSet,
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{
@@ -20,7 +21,7 @@ use std::{
 
 use crossbeam_channel::{bounded, Receiver, Sender};
 use windows::{
-    core::Interface,
+    core::{Interface, BOOL},
     Win32::{
         Foundation::{
             CloseHandle, GetLastError, SetLastError, ERROR_SUCCESS, HANDLE, HINSTANCE, HWND,
@@ -48,15 +49,15 @@ use windows::{
                 VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
             },
             WindowsAndMessaging::{
-                CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
+                CallNextHookEx, DispatchMessageW, EnumWindows, GetForegroundWindow, GetMessageW,
                 GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-                IsWindow, PeekMessageW, PostThreadMessageW, SetWindowLongPtrW, SetWindowPos,
-                SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE,
-                HC_ACTION, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PM_NOREMOVE,
-                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-                SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT,
-                WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-                WS_EX_TOOLWINDOW,
+                IsWindow, IsWindowVisible, PeekMessageW, PostThreadMessageW, SetWindowLongPtrW,
+                SetWindowPos, SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx,
+                GWL_EXSTYLE, HC_ACTION, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
+                PM_NOREMOVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+                SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WH_KEYBOARD_LL, WM_KEYDOWN,
+                WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER, WS_EX_APPWINDOW,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -69,7 +70,7 @@ use super::{
     PermissionsStatus,
 };
 use crate::{
-    domain::{HotkeyConfig, PermissionKind},
+    domain::{ActivationRule, HotkeyConfig, PermissionKind},
     error::{EarError, EarResult},
 };
 
@@ -557,6 +558,61 @@ impl ContextReader for WindowsContextReader {
             .min(SELECTED_TEXT_BUDGET_MS);
         selected_text_with_clipboard_fallback(remaining_ms, send_copy_shortcut)
     }
+
+    fn running_apps(&self) -> EarResult<Vec<ActivationRule>> {
+        let mut collector = RunningAppsCollector {
+            current_pid: unsafe { GetCurrentProcessId() },
+            seen_ids: HashSet::new(),
+            apps: Vec::new(),
+        };
+        let ptr = (&mut collector as *mut RunningAppsCollector) as isize;
+        // SAFETY: `collector` outlives EnumWindows synchronously on this thread.
+        let _ = unsafe { EnumWindows(Some(enum_running_app_window), LPARAM(ptr)) };
+        collector.apps.sort_by(|left, right| {
+            left.display_name
+                .to_ascii_lowercase()
+                .cmp(&right.display_name.to_ascii_lowercase())
+                .then_with(|| left.app_id.cmp(&right.app_id))
+        });
+        Ok(collector.apps)
+    }
+}
+
+struct RunningAppsCollector {
+    current_pid: u32,
+    seen_ids: HashSet<String>,
+    apps: Vec<ActivationRule>,
+}
+
+unsafe extern "system" fn enum_running_app_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return BOOL(1);
+    }
+    if unsafe { GetWindowTextLengthW(hwnd) } <= 0 {
+        return BOOL(1);
+    }
+    let mut process_id = 0u32;
+    let thread_id = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process_id)) };
+    if thread_id == 0 || process_id == 0 {
+        return BOOL(1);
+    }
+    let collector = unsafe { &mut *(lparam.0 as *mut RunningAppsCollector) };
+    if process_id == collector.current_pid {
+        return BOOL(1);
+    }
+    let Some(path) = process_image_path(process_id) else {
+        return BOOL(1);
+    };
+    let Some((app_id, display_name)) = app_identity_from_path(&path) else {
+        return BOOL(1);
+    };
+    if collector.seen_ids.insert(app_id.clone()) {
+        collector.apps.push(ActivationRule {
+            app_id,
+            display_name,
+        });
+    }
+    BOOL(1)
 }
 
 fn foreground_window() -> Option<HWND> {

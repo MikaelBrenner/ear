@@ -1,7 +1,7 @@
 use tauri::{AppHandle, Manager, State};
 
 use crate::{
-    domain::{AppSettings, PermissionKind, PermissionsStatus, PipelineStateEvent},
+    domain::{ActivationRule, AppSettings, PermissionKind, PermissionsStatus, PipelineStateEvent},
     error::EarError,
     platform::{overlay::NativeOverlayController, OverlayController},
     AppState,
@@ -62,6 +62,15 @@ pub async fn request_permission(
             .map_err(ipc_error)?;
     }
     Ok(status)
+}
+
+#[tauri::command]
+pub async fn list_running_apps(state: State<'_, AppState>) -> Result<Vec<ActivationRule>, String> {
+    let context = state.context.clone();
+    tauri::async_runtime::spawn_blocking(move || context.running_apps())
+        .await
+        .map_err(|error| format!("running apps query failed: {error}"))?
+        .map_err(ipc_error)
 }
 
 fn ipc_error(error: impl Into<EarError>) -> String {

@@ -4,9 +4,33 @@ use std::time::{Duration, Instant};
 
 pub use self::dictation::ActiveDictation;
 use crate::{
-    domain::{Mode, PipelineState, PipelineStateEvent},
+    domain::{ActiveAppInfo, Mode, PipelineState, PipelineStateEvent},
     error::{EarError, EarResult},
 };
+
+pub fn resolve_mode_for_context(
+    modes: &[Mode],
+    default_mode_id: &str,
+    active_app: Option<&ActiveAppInfo>,
+) -> Option<Mode> {
+    if let Some(app) = active_app {
+        let target_id = app.app_id.trim();
+        if !target_id.is_empty() {
+            if let Some(matched) = modes.iter().find(|mode| {
+                mode.activation_rules.iter().any(|rule| {
+                    let rule_id = rule.app_id.trim();
+                    !rule_id.is_empty() && rule_id.eq_ignore_ascii_case(target_id)
+                })
+            }) {
+                return Some(matched.clone());
+            }
+        }
+    }
+    modes
+        .iter()
+        .find(|mode| mode.id == default_mode_id)
+        .cloned()
+}
 
 const CANCEL_CONFIRMATION_THRESHOLD: Duration = Duration::from_secs(5);
 
@@ -257,5 +281,44 @@ mod tests {
         assert_eq!(snapshot.state, PipelineState::Transcribing);
         assert_eq!(snapshot.elapsed_ms, 0);
         assert!(orchestrator.stop_recording().is_err());
+    }
+
+    #[test]
+    fn auto_activation_matches_active_app_case_insensitively_and_falls_back_to_default() {
+        let mut modes = crate::storage::seeds::starter_modes();
+        let super_mode = modes
+            .iter_mut()
+            .find(|mode| mode.id == "super")
+            .expect("super mode");
+        super_mode
+            .activation_rules
+            .push(crate::domain::ActivationRule {
+                app_id: "Code".to_string(),
+                display_name: "VS Code".to_string(),
+            });
+
+        let matched = resolve_mode_for_context(
+            &modes,
+            "message",
+            Some(&ActiveAppInfo {
+                app_id: "code".to_string(),
+                app_name: "Code".to_string(),
+                window_title: None,
+            }),
+        )
+        .expect("matched mode");
+        assert_eq!(matched.id, "super");
+
+        let fallback = resolve_mode_for_context(
+            &modes,
+            "message",
+            Some(&ActiveAppInfo {
+                app_id: "notepad".to_string(),
+                app_name: "Notepad".to_string(),
+                window_title: None,
+            }),
+        )
+        .expect("fallback mode");
+        assert_eq!(fallback.id, "message");
     }
 }

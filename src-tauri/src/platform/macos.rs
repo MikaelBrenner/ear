@@ -12,6 +12,7 @@
 
 use std::{
     cell::RefCell,
+    collections::HashSet,
     ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
     path::Path,
@@ -44,7 +45,8 @@ use core_graphics::{
 use crossbeam_channel::{bounded, Receiver, Sender};
 use objc2::{rc::autoreleasepool, runtime::Bool, MainThreadMarker};
 use objc2_app_kit::{
-    NSRunningApplication, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSApplicationActivationPolicy, NSRunningApplication, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use tauri::{Manager, WebviewWindow};
@@ -57,7 +59,7 @@ use super::{
     PermissionsStatus,
 };
 use crate::{
-    domain::{HotkeyConfig, PermissionKind},
+    domain::{ActivationRule, HotkeyConfig, PermissionKind},
     error::{EarError, EarResult},
 };
 
@@ -695,6 +697,51 @@ impl ContextReader for MacContextReader {
             .unwrap_or(SELECTED_TEXT_BUDGET_MS)
             .min(SELECTED_TEXT_BUDGET_MS);
         selected_text_with_clipboard_fallback(remaining_ms, send_copy_shortcut)
+    }
+
+    fn running_apps(&self) -> EarResult<Vec<ActivationRule>> {
+        let apps = autoreleasepool(|_| {
+            let workspace = NSWorkspace::sharedWorkspace();
+            let running = workspace.runningApplications();
+            let current_pid = std::process::id() as i32;
+            let mut seen_ids = HashSet::new();
+            let mut apps = Vec::new();
+            for application in running.iter() {
+                if application.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                    continue;
+                }
+                if application.processIdentifier() == current_pid {
+                    continue;
+                }
+                let bundle_id = application
+                    .bundleIdentifier()
+                    .map(|value| value.to_string());
+                let localized_name = application.localizedName().map(|value| value.to_string());
+                let executable_path = application
+                    .executableURL()
+                    .and_then(|url| url.path())
+                    .map(|value| value.to_string());
+                let Some((app_id, display_name)) =
+                    app_identity(bundle_id, localized_name, executable_path)
+                else {
+                    continue;
+                };
+                if seen_ids.insert(app_id.to_ascii_lowercase()) {
+                    apps.push(ActivationRule {
+                        app_id,
+                        display_name,
+                    });
+                }
+            }
+            apps.sort_by(|left, right| {
+                left.display_name
+                    .to_ascii_lowercase()
+                    .cmp(&right.display_name.to_ascii_lowercase())
+                    .then_with(|| left.app_id.cmp(&right.app_id))
+            });
+            apps
+        });
+        Ok(apps)
     }
 }
 

@@ -22,7 +22,9 @@ import {
 } from "@/lib/tauri";
 import { useAppStore, type NavSection } from "@/stores/appStore";
 import { ModelsApp } from "@/windows/main/ModelsApp";
+import { ModesApp } from "@/windows/main/ModesApp";
 import { ProvidersApp } from "@/windows/main/ProvidersApp";
+import { VocabularyApp } from "@/windows/main/VocabularyApp";
 import type { AudioDeviceInfo, PermissionKind, PermissionsStatus, SoundCue } from "@/types/ipc";
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Home; wave: string }[] = [
@@ -222,6 +224,10 @@ export function MainApp() {
                 "Manage cloud BYOK credentials, local Ollama servers, and custom OpenAI-compatible endpoints."
               ) : activeSection === "models" ? (
                 "Download verified Whisper & NVIDIA Parakeet models for 100% offline local dictation."
+              ) : activeSection === "modes" ? (
+                "Configure Voice/LLM pipelines, prompts, context rules, and app auto-activation."
+              ) : activeSection === "vocabulary" ? (
+                "Manage custom STT/LLM vocabulary spellings and deterministic post-processing replacements."
               ) : (
                 <>
                   Scaffold ready — implementation tracked in{" "}
@@ -243,6 +249,10 @@ export function MainApp() {
           <ProvidersApp />
         ) : activeSection === "models" ? (
           <ModelsApp />
+        ) : activeSection === "modes" ? (
+          <ModesApp />
+        ) : activeSection === "vocabulary" ? (
+          <VocabularyApp />
         ) : (
         <section className="grid max-w-3xl gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">

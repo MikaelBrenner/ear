@@ -39,6 +39,16 @@ pub fn delete_mode(mode_id: String, state: State<'_, AppState>) -> Result<(), St
 }
 
 #[tauri::command]
+pub fn export_mode_json(mode_id: String, state: State<'_, AppState>) -> Result<String, String> {
+    export_mode_json_with_store(state.config.as_ref(), &mode_id).map_err(ipc_error)
+}
+
+#[tauri::command]
+pub fn import_mode_json(json: String, state: State<'_, AppState>) -> Result<Mode, String> {
+    import_mode_json_with_store(state.config.as_ref(), &json).map_err(ipc_error)
+}
+
+#[tauri::command]
 pub fn list_providers(state: State<'_, AppState>) -> Result<Vec<ProviderConfig>, String> {
     providers_with_status(state.config.as_ref(), state.secrets.as_ref()).map_err(ipc_error)
 }
@@ -109,6 +119,77 @@ pub fn save_replacements(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     state.config.save_replacements(&rules).map_err(ipc_error)
+}
+
+#[tauri::command]
+pub fn preview_replacements(text: String, rules: Vec<ReplacementRule>) -> Result<String, String> {
+    crate::postprocess::apply_replacements(&text, &rules).map_err(ipc_error)
+}
+
+fn export_mode_json_with_store(config: &dyn ConfigStore, mode_id: &str) -> EarResult<String> {
+    let mode = config
+        .list_modes()?
+        .into_iter()
+        .find(|mode| mode.id == mode_id)
+        .ok_or_else(|| EarError::Config(format!("Mode '{mode_id}' does not exist")))?;
+    serde_json::to_string_pretty(&mode).map_err(EarError::from)
+}
+
+fn import_mode_json_with_store(config: &dyn ConfigStore, json: &str) -> EarResult<Mode> {
+    let mut mode: Mode = serde_json::from_str(json)?;
+    if mode.name.trim().is_empty() {
+        mode.name = "Imported Mode".to_string();
+    } else {
+        mode.name = mode.name.trim().to_string();
+    }
+    mode.built_in = false;
+    let existing = config.list_modes()?;
+    let base_slug = sanitize_slug(if mode.id.trim().is_empty() {
+        &mode.name
+    } else {
+        &mode.id
+    });
+    mode.id = unique_mode_id(&base_slug, &existing);
+    config.save_mode(&mode)?;
+    Ok(mode)
+}
+
+fn sanitize_slug(input: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for byte in input.trim().to_ascii_lowercase().bytes() {
+        if byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' {
+            slug.push(byte as char);
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+    let trimmed = slug.trim_matches('-').chars().take(120).collect::<String>();
+    if trimmed.is_empty() {
+        "imported-mode".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn unique_mode_id(base: &str, existing: &[Mode]) -> String {
+    if !existing.iter().any(|mode| mode.id == base) {
+        return base.to_string();
+    }
+    let imported = format!("{base}-imported");
+    if !existing.iter().any(|mode| mode.id == imported) {
+        return imported;
+    }
+    let mut index = 2_u32;
+    loop {
+        let candidate = format!("{imported}-{index}");
+        if !existing.iter().any(|mode| mode.id == candidate) {
+            return candidate;
+        }
+        index += 1;
+    }
 }
 
 fn providers_with_status(
@@ -194,5 +275,48 @@ mod tests {
         let persisted = std::fs::read_to_string(directory.path().join("providers.json"))
             .expect("provider JSON");
         assert!(!persisted.contains("disposable-secret-value"));
+    }
+
+    #[test]
+    fn mode_json_export_and_import_generate_safe_non_colliding_custom_modes() {
+        let directory = tempfile::TempDir::new().expect("temp directory");
+        let config = JsonConfigStore::new(directory.path()).expect("config store");
+        let exported = export_mode_json_with_store(&config, "email").expect("export email");
+        let imported = import_mode_json_with_store(&config, &exported).expect("import copy");
+        assert_eq!(imported.id, "email-imported");
+        assert!(!imported.built_in);
+        let second = import_mode_json_with_store(&config, &exported).expect("second import");
+        assert_eq!(second.id, "email-imported-2");
+    }
+
+    #[test]
+    fn preview_replacements_validates_regex_and_applies_rules() {
+        let output = preview_replacements(
+            "hello ear".to_string(),
+            vec![ReplacementRule {
+                id: "r1".to_string(),
+                pattern: "ear".to_string(),
+                replacement: "Ear".to_string(),
+                is_regex: false,
+                case_sensitive: false,
+                whole_word: true,
+                enabled: true,
+            }],
+        )
+        .expect("preview");
+        assert_eq!(output, "hello Ear");
+        assert!(preview_replacements(
+            "hello".to_string(),
+            vec![ReplacementRule {
+                id: "bad".to_string(),
+                pattern: "(".to_string(),
+                replacement: "x".to_string(),
+                is_regex: true,
+                case_sensitive: false,
+                whole_word: false,
+                enabled: true,
+            }],
+        )
+        .is_err());
     }
 }

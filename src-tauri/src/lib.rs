@@ -267,6 +267,7 @@ pub fn run() {
             commands::platform::set_hud_mini_mode,
             commands::platform::get_permissions_status,
             commands::platform::request_permission,
+            commands::platform::list_running_apps,
             commands::providers::test_provider_connection,
             commands::providers::discover_ollama_models,
             commands::models::list_local_models,
@@ -279,6 +280,8 @@ pub fn run() {
             commands::storage::list_modes,
             commands::storage::save_mode,
             commands::storage::delete_mode,
+            commands::storage::export_mode_json,
+            commands::storage::import_mode_json,
             commands::storage::list_providers,
             commands::storage::save_provider,
             commands::storage::set_provider_api_key,
@@ -288,6 +291,7 @@ pub fn run() {
             commands::storage::save_vocabulary,
             commands::storage::list_replacements,
             commands::storage::save_replacements,
+            commands::storage::preview_replacements,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ear application");

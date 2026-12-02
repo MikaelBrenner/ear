@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  ActivationRule,
   AppSettings,
   AudioDeviceChangedEvent,
   AudioDeviceInfo,
@@ -403,6 +404,58 @@ export async function deleteMode(modeId: string): Promise<void> {
   mockStorage.modes = mockStorage.modes.filter((item) => item.id !== modeId);
 }
 
+export async function exportModeJson(modeId: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("export_mode_json", { modeId });
+  }
+  const mode = mockStorage.modes.find((item) => item.id === modeId);
+  if (!mode) {
+    throw new Error(`Mode '${modeId}' does not exist`);
+  }
+  return JSON.stringify(mode, null, 2);
+}
+
+export async function importModeJson(json: string): Promise<Mode> {
+  if (isTauriRuntime()) {
+    return invoke<Mode>("import_mode_json", { json });
+  }
+  const parsed = JSON.parse(json) as Mode;
+  const rawBase = (parsed.id || parsed.name || "imported-mode")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "imported-mode";
+  let nextId = rawBase;
+  if (mockStorage.modes.some((item) => item.id === nextId)) {
+    nextId = `${rawBase}-imported`;
+    let suffix = 2;
+    while (mockStorage.modes.some((item) => item.id === nextId)) {
+      nextId = `${rawBase}-imported-${suffix}`;
+      suffix += 1;
+    }
+  }
+  const imported: Mode = {
+    ...copy(parsed),
+    id: nextId,
+    name: parsed.name?.trim() || "Imported Mode",
+    builtIn: false,
+  };
+  mockStorage.modes.push(imported);
+  return copy(imported);
+}
+
+export async function listRunningApps(): Promise<ActivationRule[]> {
+  if (isTauriRuntime()) {
+    return invoke<ActivationRule[]>("list_running_apps");
+  }
+  return [
+    { appId: "code", displayName: "Visual Studio Code" },
+    { appId: "slack", displayName: "Slack" },
+    { appId: "chrome", displayName: "Google Chrome" },
+    { appId: "outlook", displayName: "Microsoft Outlook" },
+  ];
+}
+
 export async function listProviders(): Promise<ProviderConfig[]> {
   if (isTauriRuntime()) {
     return invoke<ProviderConfig[]>("list_providers");
@@ -535,6 +588,52 @@ export async function saveReplacements(rules: ReplacementRule[]): Promise<void> 
     return invoke<void>("save_replacements", { rules });
   }
   mockStorage.replacements = copy(rules);
+}
+
+export async function previewReplacements(
+  text: string,
+  rules: ReplacementRule[],
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("preview_replacements", { text, rules });
+  }
+  let output = text;
+  const isWordChar = (ch: string | undefined) => Boolean(ch && /[\p{L}\p{N}_]/u.test(ch));
+  for (const rule of rules) {
+    if (!rule.enabled || !rule.pattern) continue;
+    const escaped = rule.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const source = rule.isRegex ? rule.pattern : escaped;
+    const flags = rule.caseSensitive ? "gu" : "giu";
+    let re: RegExp;
+    try {
+      re = new RegExp(source, flags);
+    } catch (error) {
+      throw new Error(
+        `invalid replacement regex '${rule.id}': ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    let next = "";
+    let cursor = 0;
+    for (const match of output.matchAll(re)) {
+      const idx = match.index ?? 0;
+      const full = match[0];
+      if (full.length === 0) continue;
+      if (rule.wholeWord) {
+        const prev = idx > 0 ? output[idx - 1] : undefined;
+        const after = idx + full.length < output.length ? output[idx + full.length] : undefined;
+        if (isWordChar(prev) || isWordChar(after)) continue;
+      }
+      next += output.slice(cursor, idx);
+      if (rule.isRegex) {
+        next += rule.replacement.replace(/\$(\d+)/g, (_, g: string) => match[Number(g)] ?? "");
+      } else {
+        next += rule.replacement;
+      }
+      cursor = idx + full.length;
+    }
+    output = next + output.slice(cursor);
+  }
+  return output;
 }
 
 export async function listAudioDevices(): Promise<AudioDeviceInfo[]> {

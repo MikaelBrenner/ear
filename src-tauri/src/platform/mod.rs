@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub use self::secrets::KeyringSecretStore;
 pub use crate::domain::{ActiveAppInfo, PermissionsStatus};
 use crate::{
-    domain::{HotkeyConfig, PermissionKind},
+    domain::{ActivationRule, HotkeyConfig, PermissionKind},
     error::EarResult,
 };
 use hotkeys::HotkeyAction;
@@ -28,6 +28,7 @@ pub trait SecretStore: Send + Sync {
 pub trait ContextReader: Send + Sync {
     fn active_app(&self) -> EarResult<Option<ActiveAppInfo>>;
     fn selected_text(&self, timeout_ms: u64) -> EarResult<Option<String>>;
+    fn running_apps(&self) -> EarResult<Vec<ActivationRule>>;
 }
 
 pub trait PasteService: Send + Sync {

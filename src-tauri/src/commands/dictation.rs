@@ -58,18 +58,19 @@ pub async fn start_recording_impl(app: &AppHandle) -> EarResult<PipelineStateEve
         }
     }
     let settings = state.config.load_settings()?;
-    let mode = state
-        .config
-        .list_modes()?
-        .into_iter()
-        .find(|mode| mode.id == settings.active_mode_id)
-        .ok_or_else(|| {
-            EarError::Config(format!(
-                "active Mode '{}' does not exist",
-                settings.active_mode_id
-            ))
-        })?;
+    let modes = state.config.list_modes()?;
     let active_app = state.context.active_app()?;
+    let mode = crate::pipeline::resolve_mode_for_context(
+        &modes,
+        &settings.active_mode_id,
+        active_app.as_ref(),
+    )
+    .ok_or_else(|| {
+        EarError::Config(format!(
+            "active Mode '{}' does not exist",
+            settings.active_mode_id
+        ))
+    })?;
     let selected_text = if mode.context.use_selected_text {
         match state.context.selected_text(120) {
             Ok(text) => text,
